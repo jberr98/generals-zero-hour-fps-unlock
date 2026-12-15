@@ -52,6 +52,9 @@ constexpr int kHorizontalScrollSpeedFactorOffset = 0x7D8;
 constexpr int kVerticalScrollSpeedFactorOffset = 0x7DC;
 constexpr int kScrollAmountCutoffOffset = 0x7E0;
 constexpr int kCameraAdjustSpeedOffset = 0x7E4;        // m_cameraAdjustSpeed
+// Promotion world animation rise: GlobalData INI table entry
+// "LevelGainAnimationZRise" at VA 0x9449C0 holds this offset.
+constexpr int kLevelGainAnimationZRiseOffset = 0x1F4;  // m_levelGainAnimationZRisePerSecond
 
 // W3DView cached copies (view instance from Display::m_viewList at Display+0x18).
 constexpr int kViewScrollAmountCutoffOffset = 0x490;   // m_scrollAmountCutoff

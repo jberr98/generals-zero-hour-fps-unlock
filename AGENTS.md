@@ -5,7 +5,7 @@
 - **Name:** ZH 60 FPS+ (animation/transform decoupling)
 - **Slug / folder:** `zh-60fps`
 - **Goal:** Core DLL (`fps-unlock.dll`) + thin connector DLLs for C&C Generals: Zero Hour that decouple rendering and animations from the fixed 30 Hz logic tick, allowing 240 FPS without speeding up the simulation or breaking mods.
-- **Status:** beta published (`v0.1.3-beta`); continued development (GenTool compatibility next)
+- **Status:** beta published (`v0.1.4-beta`); continued development (GenTool compatibility next). Focus is vanilla Zero Hour; mods (e.g. ShockWave) are tested opportunistically but not guaranteed/supported in depth.
 - **Created:** 2026-12-14
 
 ## Stack
@@ -67,7 +67,7 @@ zh-60fps/
 | Build | `powershell -File scripts/build.ps1` |
 | Install | `powershell -File scripts/install.ps1 -Yes -Connector dinput8` (or `winmm`) |
 | Test host | `powershell -File scripts/test.ps1` |
-| Package release ZIP | `powershell -File scripts/package.ps1 -Version v0.1.3-beta` |
+| Package release ZIP | `powershell -File scripts/package.ps1 -Version v0.1.4-beta` |
 | Play test | launch `Game.dat` (or Steam) and open `fps-unlock.log` |
 
 ## Conventions
@@ -108,6 +108,10 @@ zh-60fps/
 - [x] Public beta release with AI disclaimer, multilingual READMEs, install instructions and 240 FPS test notes
 - [ ] GenTool compatibility (not supported in beta; next development task)
 - [ ] Full skirmish/campaign/challenge visual play-testing
+- [x] Promotion/rank-up world animation rise speed at high FPS (`GlobalData::m_levelGainAnimationZRisePerSecond` scaled to render rate)
+- [x] Camera shake 30 Hz cadence (`W3DView::update` hook replays pre-tick shake state on intermediate frames)
+- [x] "What still runs at 30 Hz" sanity checklist documented (READMEs + `docs/REVERSE_ENGINEERING.md`)
+- [x] ShockWave test result + playability rating (9.5-9.8/10) documented with explicit "mod support not guaranteed" disclaimer; vanilla-first focus
 
 ## Decisions and notes
 
@@ -153,6 +157,15 @@ zh-60fps/
 - 2026-12-15 (fifth round): skirmish Game Speed slider ignored because mod forced `GameEngine::m_maxFPS` (+0x8) to 1000/30 and fixed a 30 Hz logic accumulator. Fix: never overwrite `m_maxFPS`; read it each active frame as requested engine/logic rate (15..60; `--` = 1000 ticks every update, capped by `TargetFps`). Disable the vanilla execute-loop limiter by saving `GlobalData::m_useFpsLimit` (+0x14) on activation and clearing it after each active `GameEngine::update` (restore on deactivation); loading/non-active states keep vanilla pacing. Animation clock scaled by `logicHz/30`; scroll, tree sway, shore waves, particles, interpolation and recoil use dynamic `logicHzNow()`; `LogicHz` ini is fallback only. Logs `gameSpeed: engineFps=N`.
   - Blinking text caret too fast: `drawTextEntryText` (0x7C9DC0) increments static Byte `drawCnt` at 0xA4A198 (RVA 0x64A198) per draw call; at 240 FPS blink ran 8x fast. Optional hook decrements the counter on non-tick frames so it advances once per logic tick.
   - Battleship cannons (and other recoil/turret animations) still stepped at 30 Hz: `handleClientRecoil` (0x7B3800) had been tick-gated. Now continuous per frame with `sub = dtMs * logicHz / 1000` (clamped 1): temporarily scale recoil rates by `sub`, module data damping = `damping^sub` (+0x5C) and settle *sub (+0x60), restore after call, divide stored rates by sub and fix TINY_RECOIL threshold; structs: `m_weaponRecoilInfoVec` at this+0x28 (3 slots * 0xC vector), entries 12 bytes (state+0/shift+4/rate+8), module data pointer this+0x8, curState this+0x14, barrel-valid flag curState+0x103 bit 8; idle fast path avoids VirtualQuery. `AIUpdateInterface::getTurretRotAndPitch` (0x5D1BC0) hooked; only calls returning inside `handleClientTurretPositioning` (0x7B35B0..0x7B3800) get interpolated angle/pitch between tick times; logic calls get exact values. Phys cache now interpolates 4 floats prev/cur like build cache. All three new hooks are optional (non-essential). Verified shell map: `gameSpeed: engineFps=30`, 30 ticks/s, active recoil path and turret hooks observed in log. Skirmish speed 59 not directly play-tested yet.
+
+- 2026-12-15 (seventh round): ShockWave test + mod-first docs + vanilla focus:
+  - User tested ShockWave (skirmish/combat): fluent, playability rated 9.5–9.8/10; remaining 30 Hz animations minor. ShockWave was then removed from the Steam folder to test vanilla.
+  - Decision: do not chase mod-specific issues. Docs now state tested with ShockWave but mod support NOT guaranteed (mods add new variables/assets/scripts, as seen with GenTool); focus is vanilla Zero Hour. Mod-first positioning added: FPS unlock for original/modded ZH vs Zero Hour Reforged (separate 64-bit fork, own rules/modes/server, no classic mods).
+  - Checked ShockWave orange horde/nationalism ground ring decals: `Drawable::updateDrawable` (decal fade/state) is tick-gated by `GameClient::update` (`0x4A9F28`: static `0x9E5F14` vs `m_frame` at `[GameClient+0xC]`; `GameLogic::update` calls `setFrame` once per tick; distinct from `W3DDisplay::draw` static `0xA1AD3C` reset by `HookDraw`), so decal fade is vanilla 30 Hz. Not an engine acceleration bug; ShockWave visual noted as mod/asset-specific and not pursued.
+  - Fixed promotion/rank-up symbol rising ~8x too fast: `InGameUI::updateAndDrawWorldAnimations` (called from `W3DInGameUI::draw` -> `preDraw` each rendered frame) adds `m_zRisePerSecond / 30` per call. No new hook: GlobalData INI table entry `LevelGainAnimationZRise` (VA `0x9449C0`) gives `m_levelGainAnimationZRisePerSecond = GlobalData+0x1F4`. Saved on activation, overwritten each active update with `base * logicHz / max(measuredRate, logicHz)`, restored on deactivation; logs `levelGainZRise=15.00`. Anim frames/fade/expiry already use logic frame.
+  - Fixed camera shake per-frame: `W3DView::update` (`0x76D030`, sig `81 EC E0 00 00 00 A1 ? ? ? ? 56 8B F1 8A 88 E9 27 00 00 84 C9 57 C6 44 24 0B 00 C6 44 24 13 00 74 30`) shake block `0x76D781..0x76D7D3`; fields at entry `ecx` +0x24 cos, +0x28 sin, +0x2C intensity (+0x1C/+0x20 offset), decay 0.75, threshold 0.01f. Optional hook: on active ticks save pre-shake state; on non-tick frames temporarily write pre-tick state, call orig, restore post-tick state → each 30 Hz shake step held for the tick window. Camera lock follow (`followFactor` static `0xA1C558`) and minor per-frame items (stealth secondary-material fade, cinematic text frames) remain documented limitations.
+  - Added "What still runs at 30 Hz" sanity checklist to READMEs and docs/REVERSE_ENGINEERING.md (with tick-gating evidence and full timing inventory).
+  - Vanilla smoke test on final v0.1.4 build (Steam `Game.dat`): all hooks installed incl. `W3DView::update @ 0x76d030`, `levelGainZRise=15.00`; 240 updates/s / 30.0 ticks/s in menu; shell map ~150-190 updates/s (4K) with 30.0 ticks/s, interp=354/63, parts=1726/1647; skirmish observed at engineFps=25 -> 25.0 logic ticks/s at 240 updates/s; no crashes. `v0.1.4-beta` packaged/published.
 
 ## Out of scope
 

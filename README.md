@@ -2,7 +2,7 @@
 
 **Languages:** **English** | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
 
-> **Beta release (v0.1.3-beta).** This project was developed with AI assistance.
+> **Beta release (v0.1.4-beta).** This project was developed with AI assistance.
 > It is provided "as is", without warranty of any kind, and you use it at your
 > own risk. Back up your save files before testing. See [DISCLAIMER.md](DISCLAIMER.md).
 
@@ -11,6 +11,12 @@ Single-mod solution for **Command & Conquer: Generals – Zero Hour** (Steam
 frame rate up to
 **240 FPS** while keeping the simulation at vanilla speed (the original
 **30 Hz** logic tick by default; the skirmish Game Speed slider still works).
+
+**This is the FPS unlock for the original Zero Hour, with or without your
+favourite mods, not a replacement game.** Unlike *Zero Hour Reforged*
+(zerohour.gg), a separate 64-bit source fork with its own rules, modes and
+server that does not support classic mods, this project keeps the real
+`Game.dat`, its rules, maps and mods untouched.
 
 ## Features
 
@@ -31,8 +37,8 @@ frame rate up to
   rotation) update every rendered frame, with scroll speed compensated to
   vanilla.
 - **Vanilla timing** for menus, in-game UI, keyboard auto-repeat, vehicle
-  body physics, weapon recoil, tree wind sway, tree toppling/sinking, blinking
-  text caret and shore waves.
+  body physics, weapon recoil, camera shake, promotion/rank-up symbol rise,
+  tree wind sway, tree toppling/sinking, blinking text caret and shore waves.
 - **Loading screens and multiplayer** are left untouched (100% vanilla).
 - **Mod compatibility goal**: aims for full compatibility with other mods
   (no game data modified, signature-based hooks, `.asi` loading preserved,
@@ -48,6 +54,21 @@ frame rate up to
 Remove or temporarily disable GenTool before testing this mod. GenTool has its
 own FPS limiter and hooks the same rendering path; combined use is not
 supported yet. Compatibility with GenTool is planned for a later release.
+
+## Mods (ShockWave and others)
+
+- The mod was **tested with ShockWave** (skirmish/combat): the game ran
+  fluently and playability was rated **9.5–9.8/10** in that test. The core
+  aims to stay out of the game's data and logic so classic mods keep working.
+- **Support for ShockWave or any other mod is NOT guaranteed.** Mods can
+  introduce new variables, assets, scripts and engine assumptions (as already
+  seen with GenTool), and some mod-specific visual quirks are out of scope.
+  Development and testing focus on **vanilla Zero Hour**; mod-specific
+  problems are not investigated in depth. Test with your own mod set.
+- **ShockWave note:** some custom unit ground ring decals showed fast
+  alternating/merging visuals in the ShockWave test. The engine's decal state
+  and fade run once per logic tick (not per rendered frame), so this appears
+  to be mod-specific behavior/assets and is not being chased for the beta.
 
 ## Installation
 
@@ -125,23 +146,47 @@ and forward the system DLL calls to `System32`.
   executables are not supported (the mod logs a warning and disables itself if
   required signatures are missing).
 - Smoke-tested up to 240 FPS rendering / 30.0 logic ticks per second at the
-  default Game Speed in the shell map; skirmish Game Speed, campaign and
-  challenge modes still need full visual play-testing.
+  default Game Speed in the vanilla shell map; skirmish Game Speed, campaign
+  and challenge modes still need full visual play-testing.
 - Some construction-related effects may still show occasional 30 Hz steps or
   visual edge cases (e.g. unit/production animations and a few building
   construction animations); the build-clock overlay is interpolated and kept
   visible every frame.
 - Tree wind sway is smooth, but tree toppling, sink and push-aside motion keeps
   the vanilla 30 Hz step and can look stepped at high FPS.
-- Camera lock follow and camera shake damping are still per-frame client
-  effects and run faster than vanilla at high FPS.
+- Camera shake keeps its vanilla 30 Hz cadence; camera lock follow smoothing
+  and a few minor client effects (stealth secondary-material fade, mission
+  cinematic text duration) are still per-frame client effects and finish
+  faster than vanilla at high FPS.
 - The `Save camera in replays` option can record extra replay camera messages
   at high FPS.
 - Multiplayer is intentionally left vanilla.
 - GenTool coexistence is not supported in this beta (planned).
-- **Mod compatibility:** full compatibility with other mods is a goal, but it
-  is not guaranteed; test with your mod set and report conflicts.
+- **Mod compatibility:** tested with ShockWave (rated 9.5–9.8/10 in that
+  test), but support for ShockWave and other mods is **not guaranteed**; mods
+  can add new variables and assets. Focus is vanilla Zero Hour.
 - AI-assisted code may contain bugs; see [DISCLAIMER.md](DISCLAIMER.md).
+
+## What still runs at 30 Hz (sanity checklist)
+
+By design, the simulation and anything tied to it keep the original 30 Hz
+cadence (or the game speed you pick). If you see one of these stepping at high
+FPS it is expected, not a regression:
+
+- Game logic, weapons, movement, pathfinding, veterancy, death/decay
+  (`SlowDeathBehavior`) and the skirmish Game Speed setting.
+- Particle simulation (explosions, fire, smoke, dirt) — simulated at 30 Hz
+  and interpolated for rendering.
+- Terrain/world decal fades and drawable fades/tints (including horde,
+  nationalism/fanaticism, chem-suit and fake-building ground decals).
+- Tree toppling, sinking and push-aside motion (wind sway is smooth).
+- Promotion/rank-up world animation frames, fade and duration (the upward
+  rise is smooth and now matches vanilla speed).
+- Scripted camera zoom/pitch/rotate frame counts (scaled to real time).
+- Floating combat text updates and the blinking text caret.
+
+The complete timing inventory with technical details is in
+[`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md).
 
 ## Build
 
@@ -170,10 +215,10 @@ their exports plus safe degradation of the core outside `Game.dat`.
 Package the release ZIP (core, both connectors, example INI and docs):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v0.1.3-beta
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v0.1.4-beta
 ```
 
-Output: `bin\zh-60fps-v0.1.3-beta.zip`.
+Output: `bin\zh-60fps-v0.1.4-beta.zip`.
 
 ## How it works
 
@@ -197,6 +242,9 @@ Output: `bin\zh-60fps-v0.1.3-beta.zip`.
   30 Hz cadence.
 - Terrain visual updates run once per logic tick; shore wave time and camera
   scroll/zoom-adjust speeds are compensated to vanilla timing.
+- The promotion world-animation rise speed is scaled to the real render rate
+  (keeping vanilla units/second), and camera shake replays the vanilla 30 Hz
+  decay/oscillation step on intermediate frames.
 
 Detailed offsets, signatures, traps and a porting recipe are in
 [`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md).

@@ -147,8 +147,8 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
    (vanilla behavior) instead of running half-modded. Optional hooks (Sync,
    WaterTracks flush, transitions, calcPhysicsXform, ParticleSystemManager
    update, adjustTransformMtx, handleClientRecoil, getTurretRotAndPitch,
-   drawTextEntryText, tree draw/topple) only disable their own subsystem if
-   they fail.
+   drawTextEntryText, W3DView::update, tree draw/topple) only disable their
+   own subsystem if they fail.
 4. **Render pacing.** The engine limiter computes `limit = (DWORD)(1000/fps - 1)`
    milliseconds (integer ms, with `timeGetTime` resolution), so `TargetFps=240`
    gave ~328 FPS (3 ms period). In active mode `GlobalData::m_useFpsLimit`
@@ -357,6 +357,42 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
   tick times (shortest-arc angle, snap on >1.2 rad jumps); logic callers still
   receive exact values. Vehicle body physics cache now also interpolates its
   4 output floats between ticks instead of repeating the last tick value.
+- **Promotion / rank-up world animation rose ~8x too fast.**
+  `Object::onVeterancyLevelChanged` (`Object.cpp`) spawns the level-gain world
+  animation via `InGameUI::addWorldAnimation(..., LevelGainAnimationZRise)`.
+  `InGameUI::updateAndDrawWorldAnimations` runs from `W3DInGameUI::draw` ->
+  `preDraw()` once per **rendered frame**, and does
+  `wad->m_worldPos.z += wad->m_zRisePerSecond / LOGICFRAMES_PER_SECOND;`
+  (fixed 1/30 per call, no frame check). At 240 FPS the symbol shot to the
+  sky in ~0.5 s instead of 4 s. Its animation frames (`Anim2D::
+  tryNextFrame`), fade (`framesTillExpire`) and expiry already use
+  `TheGameLogic->getFrame()`, so only the Z step was wrong.
+  Fix (no new hook needed): the GlobalData INI table entry
+  `"LevelGainAnimationZRise"` at VA `0x9449C0` gives
+  `GlobalData::m_levelGainAnimationZRisePerSecond = +0x1F4`. While active,
+  save that float on activation and write
+  `base * logicHz / max(measuredRate, logicHz)` every update (same measured
+  render-rate EMA as scroll/tree compensation); restore on deactivation.
+  Total rise per second = `base * logicHz / 30`, matching vanilla at the
+  current game speed. Runtime validation rejects values outside 0..1000 and
+  logs `levelGainZRise=15.00` once.
+- **Camera shake ran per rendered frame.** `W3DView::update` (`0x76D030`,
+  entered via `View::updateView` at `0x76D020`) contains the camera shake block
+  (`0x76D781..0x76D7D3` in the reference build): threshold `0.01f`, writes
+  `m_shakeOffset.x/.y`, multiplies `m_shakeIntensity` by `0.75f`, negates
+  `m_shakeAngleCos/Sin`. Fields relative to the entry `ecx` (the function does
+  `mov esi, ecx` and keeps it; the `View` base is `ecx - 0x7C`): offset
+  `+0x1C/+0x20`, cos `+0x24`, sin `+0x28`, intensity `+0x2C`. With 240 calls/s
+  the shake decayed 8x faster and oscillated at render rate.
+  Fix: optional signature hook `W3DView::update` (`81 EC E0 00 00 00 A1 ? ? ?
+  ? 56 8B F1 8A 88 E9 27 00 00 84 C9 57 C6 44 24 0B 00 C6 44 24 13 00 74 30`,
+  unique at `0x76D030`). On active logic ticks copy the three shake fields into
+  statics (`g_shakePrev*`); on non-tick active frames save the current
+  post-tick fields, write the pre-tick ones, call the original (camera uses
+  the same offset as the tick frame, fields advance by one 30 Hz step), then
+  restore the post-tick fields. Each vanilla 30 Hz shake step is therefore
+  held for the whole tick window. Reset on active-state change; skip if fields
+  are unreadable.
 - **Particles simulate at 30 Hz but are interpolated for rendering.**
   `ParticleSystemManager::update()` (`0x4CEA00`) returns immediately if
   `TheGameLogic->getFrame()` (`[TheGameLogic+0x3C]`) has not changed; it runs
@@ -399,11 +435,74 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
 - **Other client effects:**
   - `W3DModelDraw::handleClientTurretPositioning()` reads the turret angle from
     logic (30 Hz) and is fine.
-  - Camera lock follow (`followFactor += 0.05` per `W3DView::update`) and
-    camera shake damping (`m_shakeIntensity *= 0.75` per update) are still
-    per-call and therefore faster at high FPS (not reported, not fixed).
+  - Camera shake is now kept at its vanilla 30 Hz cadence (see trap above).
+  - Camera lock follow smoothing (`followFactor += 0.05` per `W3DView::update`,
+    static at `0xA1C558`, plus per-call position/tether lerps) is still
+    per-call and therefore converges faster at high FPS. Only affects
+    scripted/cinematic camera locks; documented, not fixed.
+  - Minor remaining per-frame items: `Drawable::draw` multiplies
+    `m_secondMaterialPassOpacity` by `MATERIAL_PASS_OPACITY_FADE_SCALAR` per
+    frame (stealth secondary-material fade finishes faster), and
+    `W3DDisplay::draw` decrements `m_cinematicTextFrames` per frame (mission
+    cinematic text display time is shorter). Visual impact is minimal.
   - `m_saveCameraInReplay` can still append extra replay camera messages per
     frame tick.
+- **Mods and ShockWave (supported? no):** the project focuses on vanilla Zero
+  Hour. ShockWave was tested (skirmish/combat) and rated 9.5-9.8/10 in that
+  session, but mod support is not guaranteed: mods can change assets, scripts,
+  behaviors and engine assumptions (like GenTool does with its `d3d8.dll`
+  proxy/limiter). In the ShockWave test, some yellow infantry showed
+  orange ring-like ground decals alternating/merging very fast. Those rings
+  are the engine horde/nationalism/fanaticism terrain decals
+  (`W3DModelDraw::setTerrainDecal` / `HordeUpdate`): the decal state and fade
+  run inside `Drawable::updateDrawable`, which `GameClient::update` only runs
+  when `m_frame` changes (`lastFrame == m_frame`, verified in the binary at
+  `0x4A9F28`: static `0x9E5F14` vs `[GameClient+0xC]`, set by
+  `GameLogic::update` via `setFrame`; do not confuse it with the
+  `W3DDisplay::draw` static `0xA1AD3C` reset by `HookDraw`). So decal timing is
+  per logic tick, not accelerated, and the ShockWave visual is treated as
+  mod/asset-specific behavior and not chased.
+
+### What intentionally stays at 30 Hz (sanity checklist)
+
+Things tied to the simulation or written as per-logic-frame state (they keep
+the vanilla cadence, or follow the skirmish Game Speed setting; seeing them
+step at high FPS is expected):
+
+- `GameLogic::update` (weapons, movement, pathfinding, veterancy, upgrades,
+  production, death/decay `SlowDeathBehavior`) — one tick per `1/logicHz`.
+- `Drawable::updateDrawable` runs once per logic tick because
+  `GameClient::update` skips the drawable loop while `m_frame` is unchanged:
+  drawable fade in/out (`m_fadeMode`/`m_timeElapsedFade`), terrain decal fade
+  (`m_decalOpacity`, including horde/nationalism/fanaticism, chem-suit and
+  fake-building decals), hit flash (`m_flashCount`), tint/selection envelopes
+  (`TintEnvelope::update`), `SwayClientUpdate` (flags/props breeze phase),
+  `AnimatedParticleSysBoneClientUpdate`, `BeaconClientUpdate`, ambient sound
+  checks.
+- Particle simulation: `ParticleSystemManager::update` early-outs unless the
+  logic frame changed (30 Hz step); rendering interpolates between steps.
+- `InGameUI::update` (control bar/radar glow, layout slides, keyboard camera
+  rotate/zoom, `updateFloatingText` which also self-guards on logic frame) —
+  tick-gated; build placement ghost / radius cursor drawing stays per frame in
+  `preDraw`.
+- World animation (`updateAndDrawWorldAnimations`): `Anim2D` frame advance
+  (`tryNextFrame` compares logic frames), expiry (`m_expireFrame`) and fade
+  (`framesTillExpire`) are logic-frame based; only its Z-rise step runs per
+  `preDraw` call and is time-scaled via the GlobalData field.
+- `Keyboard::update` / `createStreamMessages` (key auto-repeat in
+  `m_inputFrame`), `GameWindowTransitionsHandler::update` (transition frame
+  counters), `InGameUI::update`'s frame-counted UI animations — tick-gated.
+- `W3DTerrainVisual::update` (river UVs, water bump frame), tree
+  toppling/sinking/push-aside (`updateTopplingTree` skipped on non-tick
+  frames; motion fields snapshotted/restored) — tick cadence, with wind sway
+  and shore wave time-scaling applied per frame.
+- Scripted camera rotate/pitch/zoom frame counters (scaled on activation and
+  advanced with real frame time via `TheW3DFrameLengthInMsec`), and camera
+  shake (replays one 30 Hz step per logic tick).
+- Text-entry caret blink counter (advances only on logic ticks).
+- Leaving the game speed at 30 is what keeps all of the above deterministic
+  and vanilla-paced; changing the skirmish Game Speed scales the logic tick and
+  most time-scaled visual clocks by `logicHz / 30`.
 - **GenTool compatibility (current beta status: NOT supported).** GenTool
   v8.9 ships a `d3d8.dll` proxy (3.8 MB) in the game folder. The current beta
   is published as **not compatible** with GenTool and combined use is not
@@ -456,6 +555,17 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
 - Sound/visual checks must be done in-game: verify unit movement smoothness,
   skirmish camera scroll/rotation/zoom, menu camera speed, shore waves, river
   water animation, building placement ghost following the mouse.
+- `v0.1.4-beta` vanilla smoke test (Steam `Game.dat`, ShockWave removed from
+  the game folder): all hooks including `W3DView::update @ 0x76d030` installed,
+  `levelGainZRise=15.00` logged on activation, `gameSpeed: engineFps=30`,
+  240 updates/s / 30.0 logic ticks/s in the menu, ~150-190 updates/s with
+  30 logic ticks/s in the 4K shell map (state/particle interpolation active,
+  `interp=354/63`, `parts=1726/1647`), no crash. A skirmish session at Game
+  Speed 25 was also observed in the log (25.0 logic ticks/s at 240 updates/s).
+- ShockWave test (earlier build, mod since removed): skirmish/combat ran
+  fluently; playability rated 9.5-9.8/10 by the tester, with some custom unit
+  ground ring decals showing fast alternate/merge visuals (see mods note
+  above). Mod support is not guaranteed.
 
 ## 7. Porting recipe to another SAGE game
 

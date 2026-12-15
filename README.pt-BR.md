@@ -2,7 +2,7 @@
 
 **Idiomas:** [English](README.md) (principal) | [Español](README.es.md) | **Português (Brasil)**
 
-> **Versão beta (v0.1.3-beta).** Este projeto foi desenvolvido com auxílio de
+> **Versão beta (v0.1.4-beta).** Este projeto foi desenvolvido com auxílio de
 > inteligência artificial. É fornecido "como está", sem garantia de qualquer
 > tipo, e você o utiliza por sua conta e risco. Faça backup dos seus saves
 > antes de testar. Veja [DISCLAIMER.md](DISCLAIMER.md).
@@ -11,6 +11,12 @@ Mod para **Command & Conquer: Generals – Zero Hour** (Steam `Game.dat` /
 EA App `game.dat`, build de 2025-02-20) que eleva a taxa de renderização até **240 FPS**, mantendo a
 simulação na velocidade vanilla (o tick lógico original de **30 Hz** por
 padrão; o ajuste de velocidade da escaramuça continua funcionando).
+
+**Este é o desbloqueio de FPS para o Zero Hour original, com ou sem seus mods
+favoritos, não um jogo substituto.** Diferente do *Zero Hour Reforged*
+(zerohour.gg), um fork separado de 64 bits com regras, modos e servidor
+próprios que não suporta mods clássicos, este projeto mantém o `Game.dat`
+real, suas regras, mapas e mods intactos.
 
 ## Recursos
 
@@ -31,8 +37,9 @@ padrão; o ajuste de velocidade da escaramuça continua funcionando).
   de edifícios, arrasto/rotação) atualizados a cada frame, com velocidade de
   scroll compensada para a vanilla.
 - **Tempos vanilla** para menus, UI em partida, auto-repetição do teclado,
-  física da carroceria de veículos, recuo de armas, vento, queda e afundamento
-  de árvores, piscar do cursor de texto e ondas da costa.
+  física da carroceria de veículos, recuo de armas, tremor de câmera, subida
+  do símbolo de promoção de patente, vento, queda e afundamento de árvores,
+  piscar do cursor de texto e ondas da costa.
 - **Telas de carregamento e multijogador** ficam intactos (100% vanilla).
 - **Objetivo de compatibilidade com mods**: busca compatibilidade completa
   com outros mods (não altera dados do jogo, usa assinaturas binárias,
@@ -49,6 +56,24 @@ desative temporariamente o GenTool antes de testar este mod. O GenTool tem seu
 próprio limitador de FPS e intercepta o mesmo caminho de renderização; o uso
 conjunto ainda não é suportado. A compatibilidade com GenTool está planejada
 para uma versão futura.
+
+## Mods (ShockWave e outros)
+
+- O mod foi **testado com o ShockWave** (escaramuça/combate): o jogo rodou com
+  fluidez e a jogabilidade foi avaliada em **9.5–9.8/10** nesse teste. O núcleo
+  procura não alterar os dados nem a lógica do jogo para que mods clássicos
+  continuem funcionando.
+- **NÃO há garantia de suporte ao ShockWave nem a qualquer outro mod.** Mods
+  podem introduzir novas variáveis, assets, scripts e suposições do motor (como
+  já visto com o GenTool), e alguns detalhes visuais específicos de mods ficam
+  fora do escopo. O desenvolvimento e os testes são focados no **Zero Hour
+  vanilla**; problemas específicos de mods não são investigados a fundo.
+  Teste com o seu próprio conjunto de mods.
+- **Nota sobre o ShockWave:** alguns decais circulares no chão de unidades
+  personalizadas mostraram alternância/fusão muito rápida no teste com
+  ShockWave. O estado e o fade dos decais do motor rodam uma vez por tick
+  lógico (não por frame renderizado), então isso parece ser comportamento ou
+  assets específicos do mod e não está sendo investigado para a beta.
 
 ## Instalação
 
@@ -104,25 +129,49 @@ carregam e encaminham as chamadas para `System32`.
   executáveis não são suportados (o mod avisa no log e se desativa se faltarem
   assinaturas obrigatórias).
 - Testado até 240 FPS de renderização / 30.0 ticks lógicos por segundo com a
-  velocidade de jogo padrão no mapa shell; ajuste Game Speed da escaramuça,
-  campanha e desafio ainda precisam de testes visuais completos.
+  velocidade de jogo padrão no mapa shell vanilla; ajuste Game Speed da
+  escaramuça, campanha e desafio ainda precisam de testes visuais completos.
 - Alguns efeitos de construção ainda podem mostrar passos ocasionais de 30 Hz
   ou detalhes visuais estranhos (animações de produção de unidades e algumas
   animações de construção de edifícios); o relógio de construção é interpolado
   e permanece visível a cada frame.
-- O seguimento de câmera travada e o amortecimento de tremor de câmera ainda
-  são efeitos por frame e rodam mais rápido que o vanilla em FPS altos.
+- O tremor de câmera mantém sua cadência vanilla de 30 Hz; a suavização de
+  seguimento de câmera travada e alguns efeitos menores (fade do material
+  secundário de furtividade, duração do texto cinematográfico de missão) ainda
+  são efeitos por frame e terminam mais rápido que no vanilla em FPS altos.
 - A opção `Save camera in replays` pode gravar mensagens extras de câmera em
   FPS altos.
 - O multijogador é intencionalmente mantido vanilla.
 - A convivência com o GenTool não é suportada nesta beta (planejada).
-- **Compatibilidade com mods:** compatibilidade completa com outros mods é um
-  objetivo, mas não é garantida; teste com seu conjunto de mods e reporte
-  conflitos.
+- **Compatibilidade com mods:** testado com ShockWave (avaliado em 9.5–9.8/10
+  nesse teste), mas o suporte ao ShockWave e a outros mods **não é garantido**;
+  mods podem adicionar novas variáveis e assets. O foco é o Zero Hour vanilla.
 - O vento nas árvores é suave, mas a queda, o afundamento e o empurrão lateral
   das árvores mantêm o passo vanilla de 30 Hz e podem parecer aos saltos em FPS
   altos.
 - Código assistido por IA pode conter erros; veja [DISCLAIMER.md](DISCLAIMER.md).
+
+## O que continua rodando a 30 Hz (lista de verificação)
+
+Por design, a simulação e tudo ligado a ela mantêm a cadência original de
+30 Hz (ou a velocidade de jogo escolhida). Se você vir algum destes itens aos
+saltos em FPS altos, é esperado, não uma regressão:
+
+- Lógica do jogo, armas, movimento, pathfinding, veterania, morte e
+  decomposição (`SlowDeathBehavior`) e ajuste Game Speed da escaramuça.
+- Simulação de partículas (explosões, fogo, fumaça, terra): simulada a 30 Hz e
+  interpolada para renderização.
+- Fades de decais do terreno/mundo e de drawables/tintes (incluindo decais de
+  horda, nacionalismo/fanatismo, traje químico e prédios falsos).
+- Queda, afundamento e empurrão lateral de árvores (o vento é suave).
+- Frames, fade e duração da animação de subida de patente (a subida é suave e
+  agora corresponde à velocidade vanilla).
+- Contagem de frames de câmera roteirizada (zoom/pitch/rotação, escalada para
+  tempo real).
+- Texto flutuante de combate e piscar do cursor de texto.
+
+O inventário técnico completo está em
+[`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md) (em inglês).
 
 ## Compilação
 
@@ -172,6 +221,10 @@ verifica seus exports e a degradação segura do núcleo fora do `Game.dat`.
   manter a cadência vanilla de 30 Hz.
 - Atualizações de terreno rodam uma vez por tick lógico; o tempo das ondas e as
   velocidades de scroll/ajuste de câmera são compensados para o vanilla.
+- A velocidade de subida da animação de promoção de patente é escalada para a
+  taxa real de renderização (mantendo unidades/segundo vanilla), e o tremor de
+  câmera repete nos frames intermediários o passo vanilla de 30 Hz de
+  amortecimento/oscilação.
 
 Detalhes de offsets, assinaturas, armadilhas e receita de portabilidade em
 [`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md) (em inglês).

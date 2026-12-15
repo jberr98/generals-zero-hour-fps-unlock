@@ -69,6 +69,13 @@ const char* kGameLogicUpdateSig =
 const char* kTerrainVisualUpdateSig =
 	"56 8B F1 E8 ? ? ? ? 8B 4E 10 85 C9 5E 74 05 E9 ? ? ? ? C3";
 
+// W3DView::update(): camera-shake block (0x76D781..0x76D7D3 in the reference
+// build) decays m_shakeIntensity by 0.75 and flips the angle signs per call,
+// assuming 30 Hz calls. Optional hook; only that block is time-corrected.
+const char* kViewUpdateSig =
+	"81 EC E0 00 00 00 A1 ? ? ? ? 56 8B F1 8A 88 E9 27 00 00 84 C9 57 "
+	"C6 44 24 0B 00 C6 44 24 13 00 74 30";
+
 // WW3D::Sync(unsigned int): its only caller is W3DDisplay::draw.
 const char* kWw3dSyncSig =
 	"A1 ? ? ? ? 8B 4C 24 04 A3 ? ? ? ? 89 0D ? ? ? ? C3";
@@ -207,6 +214,19 @@ TransitionsFn g_origTransitionsUpdate = nullptr;
 bool g_transitionsHooked = false;
 TransitionsFn g_origInGameUIUpdate = nullptr;
 bool g_inGameUIHooked = false;
+
+// W3DView::update() camera shake: m_shakeAngleCos / m_shakeAngleSin /
+// m_shakeIntensity at entry-ecx +0x24 / +0x28 / +0x2C (m_shakeOffset is
+// +0x1C/+0x20). Runs per view per rendered frame; see HookViewUpdate.
+using ViewUpdateFn = void(__fastcall*)(void* self, void* edx);
+ViewUpdateFn g_origViewUpdate = nullptr;
+constexpr int kViewShakeCosOffset = 0x24;
+constexpr int kViewShakeSinOffset = 0x28;
+constexpr int kViewShakeIntensityOffset = 0x2C;
+float g_shakePrevCos = 0.0f;
+float g_shakePrevSin = 0.0f;
+float g_shakePrevIntensity = 0.0f;
+bool g_shakePrevValid = false;
 
 // Build-clock overlays on command buttons (set during InGameUI::update,
 // consumed by the button draw each frame).
@@ -440,6 +460,15 @@ float g_vanillaViewCutoff = 10.0f;
 double g_measuredRate = 0.0;
 uint64_t g_rateCount = 0;
 DWORD g_rateWindowStart = 0;
+
+// Promotion world animation (InGameUI::updateAndDrawWorldAnimations) adds
+// m_zRisePerSecond / 30 to Z on every preDraw call, once per rendered frame.
+// GlobalData::m_levelGainAnimationZRisePerSecond is scaled by logicHz /
+// measuredRate while active (same scheme as scroll factors) so the total rise
+// per second matches vanilla at the current logic speed.
+bool g_levelGainSaved = false;
+bool g_levelGainRejected = false;
+float g_vanillaLevelGainZRise = 0.0f;
 
 uint64_t g_engineCalls = 0;
 uint64_t g_logicTicks = 0;
@@ -1201,6 +1230,92 @@ void updateScrollScale(char* gd)
 	}
 }
 
+// Promotion rank symbol ("LevelGainAnimation"): InGameUI::preDraw calls
+// updateAndDrawWorldAnimations on every rendered frame and adds zRise/30 per
+// call, so at 240 FPS the symbol shot up 8x faster. Scale the GlobalData value
+// the animation is created from; animation frames/fade/expiry already use
+// logic frames. Table entry "LevelGainAnimationZRise" (VA 0x9449C0) gives the
+// offset GlobalData+0x1F4.
+void updateLevelGainZRise(char* gd)
+{
+	if (!gd)
+		return;
+	if (!g_levelGainSaved)
+	{
+		if (g_levelGainRejected)
+			return;
+		float* field = (float*)(gd + cfg::kLevelGainAnimationZRiseOffset);
+		if (!isReadable(field, 4))
+			return;
+		const float value = *field;
+		if (!(value >= 0.0f && value <= 1000.0f))
+		{
+			g_levelGainRejected = true;
+			logLine("levelGainZRise: unexpected value %.3f at GlobalData+0x%x; scaling skipped",
+				value, cfg::kLevelGainAnimationZRiseOffset);
+			return;
+		}
+		g_vanillaLevelGainZRise = value;
+		g_levelGainSaved = true;
+		logLine("levelGainZRise=%.2f (promotion animation rise scaled to render rate)", value);
+	}
+	double rate = g_measuredRate;
+	const double hz = logicHzNow();
+	if (!(rate > hz))
+		rate = hz;
+	*(float*)(gd + cfg::kLevelGainAnimationZRiseOffset) =
+		(float)(g_vanillaLevelGainZRise * (hz / rate));
+}
+
+void restoreLevelGainZRise(char* gd)
+{
+	if (gd && g_levelGainSaved)
+		*(float*)(gd + cfg::kLevelGainAnimationZRiseOffset) = g_vanillaLevelGainZRise;
+	g_levelGainSaved = false;
+}
+
+// W3DView::update() camera shake: decays m_shakeIntensity by 0.75 and flips
+// the angle cos/sin signs on every call (written for 30 Hz updates). While
+// active, remember the pre-tick shake state on logic ticks and replay it on
+// intermediate frames, restoring the post-tick state afterwards, so the camera
+// holds each vanilla 30 Hz shake step.
+void __fastcall HookViewUpdate(void* self, void* edx)
+{
+	if (g_activeState != 1 || !self || !isReadable((char*)self + kViewShakeCosOffset, 12))
+	{
+		g_shakePrevValid = false;
+		g_origViewUpdate(self, edx);
+		return;
+	}
+	float* cosPtr = (float*)((char*)self + kViewShakeCosOffset);
+	float* sinPtr = (float*)((char*)self + kViewShakeSinOffset);
+	float* intensityPtr = (float*)((char*)self + kViewShakeIntensityOffset);
+	if (g_tickThisUpdate)
+	{
+		g_shakePrevCos = *cosPtr;
+		g_shakePrevSin = *sinPtr;
+		g_shakePrevIntensity = *intensityPtr;
+		g_shakePrevValid = true;
+		g_origViewUpdate(self, edx);
+		return;
+	}
+	if (!g_shakePrevValid)
+	{
+		g_origViewUpdate(self, edx);
+		return;
+	}
+	const float postCos = *cosPtr;
+	const float postSin = *sinPtr;
+	const float postIntensity = *intensityPtr;
+	*cosPtr = g_shakePrevCos;
+	*sinPtr = g_shakePrevSin;
+	*intensityPtr = g_shakePrevIntensity;
+	g_origViewUpdate(self, edx);
+	*cosPtr = postCos;
+	*sinPtr = postSin;
+	*intensityPtr = postIntensity;
+}
+
 // TheGameClient->UPDATE() runs every frame (mouse, ghost placement preview,
 // camera drag, UI and MSG_FRAME_TICK stay smooth at render rate). Scroll speed
 // is compensated in updateScrollScale so it matches the 30 Hz original.
@@ -1810,6 +1925,7 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 			}
 			rescaleViewCameraAnimations(activeFrameMs / 33.0);
 			restoreScrollValues(gd);
+			restoreLevelGainZRise(gd);
 		}
 		g_activeState = activeNow;
 		g_clockValid = false;
@@ -1825,6 +1941,7 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 		g_recoilClockValid = false;
 		g_recoilSub = 0.0;
 		g_recoilScaledCount = 0;
+		g_shakePrevValid = false;
 		memset(g_turretCache, 0, sizeof(g_turretCache));
 		physCacheReset();
 		buildCacheReset();
@@ -1941,6 +2058,7 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 		if (gd && !g_scrollSaved)
 			saveScrollValues(gd);
 		updateScrollScale(gd);
+		updateLevelGainZRise(gd);
 	}
 	else if (network == nullptr)
 	{
@@ -2123,6 +2241,8 @@ bool installHooks()
 		(LPVOID)&HookGetTurretRotAndPitch, (LPVOID*)&g_origGetTurretRotAndPitch, false);
 	installSigHook("drawTextEntryText", kTextEntryTextSig,
 		(LPVOID)&HookDrawTextEntryText, (LPVOID*)&g_origDrawTextEntryText, false);
+	installSigHook("W3DView::update", kViewUpdateSig,
+		(LPVOID)&HookViewUpdate, (LPVOID*)&g_origViewUpdate, false);
 
 	if (g_hooksFailed)
 		logLine("required hooks failed; high-FPS mode disabled (vanilla behavior kept)");
