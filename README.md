@@ -2,7 +2,7 @@
 
 **Languages:** **English** | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
 
-> **Beta release (v0.1.4-beta).** This project was developed with AI assistance.
+> **Beta release (v0.1.5-beta).** This project was developed with AI assistance.
 > It is provided "as is", without warranty of any kind, and you use it at your
 > own risk. Back up your save files before testing. See [DISCLAIMER.md](DISCLAIMER.md).
 
@@ -32,7 +32,9 @@ server that does not support classic mods, this project keeps the real
   integration and turret angle interpolation between logic ticks).
 - **Interpolation between logic ticks** for unit/structure transforms,
   particles (explosion dirt, fire, smoke), building construction height, and
-  building build-clock overlays.
+  building build-clock overlays. Unit HUD icons (health bars, veterancy,
+  captions, ammo/contained pips, construction percent) follow the smoothed
+  unit position instead of stepping at 30 Hz on fast units.
 - **Mouse-driven visuals** (camera scrolling, building placement ghost, drag
   rotation) update every rendered frame, with scroll speed compensated to
   vanilla.
@@ -215,10 +217,10 @@ their exports plus safe degradation of the core outside `Game.dat`.
 Package the release ZIP (core, both connectors, example INI and docs):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v0.1.4-beta
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v0.1.5-beta
 ```
 
-Output: `bin\zh-60fps-v0.1.4-beta.zip`.
+Output: `bin\zh-60fps-v0.1.5-beta.zip`.
 
 ## How it works
 
@@ -230,7 +232,8 @@ Output: `bin\zh-60fps-v0.1.4-beta.zip`.
   building placement ghost and camera drag; `W3DView` scripted camera movement
   uses the real frame delta.
 - `WW3D::Sync` receives a QPC-based animation clock.
-- A draw pass temporarily blends object matrices and particle fields between
+- A draw pass temporarily blends object matrices, cached object/drawable
+  positions (used by health bars and HUD icons) and particle fields between
   the previous and current logic tick, then restores the real values.
 - Frame-counted UI/input/physics (UI transitions, in-game UI, keyboard,
   vehicle physics, weapon recoil) are throttled to logic ticks; build clocks are

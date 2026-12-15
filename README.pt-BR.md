@@ -2,7 +2,7 @@
 
 **Idiomas:** [English](README.md) (principal) | [Español](README.es.md) | **Português (Brasil)**
 
-> **Versão beta (v0.1.4-beta).** Este projeto foi desenvolvido com auxílio de
+> **Versão beta (v0.1.5-beta).** Este projeto foi desenvolvido com auxílio de
 > inteligência artificial. É fornecido "como está", sem garantia de qualquer
 > tipo, e você o utiliza por sua conta e risco. Faça backup dos seus saves
 > antes de testar. Veja [DISCLAIMER.md](DISCLAIMER.md).
@@ -32,7 +32,10 @@ real, suas regras, mapas e mods intactos.
   real e interpolação do ângulo da torreta entre ticks lógicos).
 - **Interpolação entre ticks lógicos** para transformações de unidades e
   estruturas, partículas (terra de explosões, fogo, fumaça), altura de
-  construção de edifícios e relógios de construção.
+  construção de edifícios e relógios de construção. Os ícones HUD das
+  unidades (barra de vida, veterania, legendas, pips de munição/conteúdo,
+  porcentagem de construção) acompanham a posição suavizada da unidade em vez
+  de saltar a 30 Hz quando ela se move rápido.
 - **Visuais controlados pelo mouse** (scroll da câmera, fantasma de colocação
   de edifícios, arrasto/rotação) atualizados a cada frame, com velocidade de
   scroll compensada para a vanilla.
@@ -208,9 +211,10 @@ verifica seus exports e a degradação segura do núcleo fora do `Game.dat`.
   e arrasto de câmera; o movimento de câmera scriptado do `W3DView` usa o delta
   real do frame.
 - `WW3D::Sync` recebe um relógio de animação baseado em QPC.
-- Em cada draw, matrizes de objetos e campos de partículas são misturados
-  temporariamente entre o tick anterior e o atual, e os valores reais são
-  restaurados no final.
+- Em cada draw, matrizes de objetos, posições em cache de objetos/drawables
+  (usadas por barras de vida e ícones HUD) e campos de partículas são
+  misturados temporariamente entre o tick anterior e o atual, e os valores
+  reais são restaurados no final.
 - UI/input/física contados por frame (transições de UI, UI em partida, teclado,
   física de veículos, recuo de armas) são limitados a ticks lógicos; os
   relógios de construção são reaplicados e interpolados a cada frame. O recuo

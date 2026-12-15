@@ -18,12 +18,19 @@ struct Entry
 	float cur[12];
 	double changeMs;
 	uint32_t seenGen;
+	float savedPos[3];
+	void* drawable;
+	float savedDrawPos[3];
 };
 
 constexpr int kSlots = 8192;
 constexpr uintptr_t kDrawableObjectOff = 0x88;
 constexpr uintptr_t kDrawableNextOff = 0x90;
 constexpr uintptr_t kThingTransformOff = 0x8;
+// Thing::m_cachedPos (Coord3D) follows m_transform in Thing: 8 + 48 = 0x38.
+// HUD icons (health bar, veterancy, captions...) read it via
+// Object::getHealthBoxPosition()/getPosition() during the draw.
+constexpr uintptr_t kThingCachedPosOff = 0x38;
 // Maximum jump (world units) interpolated in one tick. Above this it is
 // treated as a teleport/spawn and the new state is shown directly.
 constexpr float kMaxJump = 150.0f;
@@ -195,7 +202,7 @@ void blendMatrix(const float* a, const float* b, float t, float* out)
 	quatToMat(q, out);
 }
 
-void processObject(void* obj, double nowMs, double tickMs, double stepMs)
+void processObject(void* obj, void* draw, double nowMs, double tickMs, double stepMs)
 {
 	float* mat = (float*)((char*)obj + kThingTransformOff);
 	if (!readable(mat, 48))
@@ -248,7 +255,30 @@ void processObject(void* obj, double nowMs, double tickMs, double stepMs)
 
 	blendMatrix(e->prev, e->cur, (float)alpha, mat);
 	if (g_touchedCount < kSlots)
+	{
+		// Keep Object and Drawable cached positions in sync with the rendered
+		// matrix: Object::getHealthBoxPosition() and Drawable::getPosition()
+		// feed health bars and HUD icons during drawIconUI().
+		float* cachedPos = (float*)((char*)e->obj + kThingCachedPosOff);
+		e->savedPos[0] = cachedPos[0];
+		e->savedPos[1] = cachedPos[1];
+		e->savedPos[2] = cachedPos[2];
+		cachedPos[0] = mat[3];
+		cachedPos[1] = mat[7];
+		cachedPos[2] = mat[11];
+		e->drawable = draw;
+		if (draw)
+		{
+			float* drawPos = (float*)((char*)draw + kThingCachedPosOff);
+			e->savedDrawPos[0] = drawPos[0];
+			e->savedDrawPos[1] = drawPos[1];
+			e->savedDrawPos[2] = drawPos[2];
+			drawPos[0] = mat[3];
+			drawPos[1] = mat[7];
+			drawPos[2] = mat[11];
+		}
 		g_touched[g_touchedCount++] = e;
+	}
 	g_blendedLast++;
 }
 
@@ -296,7 +326,7 @@ void begin(uintptr_t gameBase, double nowMs, double tickMs, double stepMs)
 		void* obj = *(void**)((char*)draw + kDrawableObjectOff);
 		void* next = *(void**)((char*)draw + kDrawableNextOff);
 		if (obj)
-			processObject(obj, nowMs, tickMs, stepMs);
+			processObject(obj, draw, nowMs, tickMs, stepMs);
 		draw = next;
 	}
 }
@@ -307,6 +337,17 @@ void end()
 	{
 		Entry* e = g_touched[i];
 		memcpy((char*)e->obj + kThingTransformOff, e->cur, 48);
+		float* cachedPos = (float*)((char*)e->obj + kThingCachedPosOff);
+		cachedPos[0] = e->savedPos[0];
+		cachedPos[1] = e->savedPos[1];
+		cachedPos[2] = e->savedPos[2];
+		if (e->drawable)
+		{
+			float* drawPos = (float*)((char*)e->drawable + kThingCachedPosOff);
+			drawPos[0] = e->savedDrawPos[0];
+			drawPos[1] = e->savedDrawPos[1];
+			drawPos[2] = e->savedDrawPos[2];
+		}
 	}
 	g_touchedCount = 0;
 }

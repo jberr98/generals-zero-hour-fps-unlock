@@ -5,7 +5,7 @@
 - **Name:** ZH 60 FPS+ (animation/transform decoupling)
 - **Slug / folder:** `zh-60fps`
 - **Goal:** Core DLL (`fps-unlock.dll`) + thin connector DLLs for C&C Generals: Zero Hour that decouple rendering and animations from the fixed 30 Hz logic tick, allowing 240 FPS without speeding up the simulation or breaking mods.
-- **Status:** beta published (`v0.1.4-beta`); continued development (GenTool compatibility next). Focus is vanilla Zero Hour; mods (e.g. ShockWave) are tested opportunistically but not guaranteed/supported in depth.
+- **Status:** beta published (`v0.1.5-beta`); continued development (GenTool compatibility next). Focus is vanilla Zero Hour; mods (e.g. ShockWave) are tested opportunistically but not guaranteed/supported in depth.
 - **Created:** 2026-12-14
 
 ## Stack
@@ -67,7 +67,7 @@ zh-60fps/
 | Build | `powershell -File scripts/build.ps1` |
 | Install | `powershell -File scripts/install.ps1 -Yes -Connector dinput8` (or `winmm`) |
 | Test host | `powershell -File scripts/test.ps1` |
-| Package release ZIP | `powershell -File scripts/package.ps1 -Version v0.1.4-beta` |
+| Package release ZIP | `powershell -File scripts/package.ps1 -Version v0.1.5-beta` |
 | Play test | launch `Game.dat` (or Steam) and open `fps-unlock.log` |
 
 ## Conventions
@@ -112,6 +112,7 @@ zh-60fps/
 - [x] Camera shake 30 Hz cadence (`W3DView::update` hook replays pre-tick shake state on intermediate frames)
 - [x] "What still runs at 30 Hz" sanity checklist documented (READMEs + `docs/REVERSE_ENGINEERING.md`)
 - [x] ShockWave test result + playability rating (9.5-9.8/10) documented with explicit "mod support not guaranteed" disclaimer; vanilla-first focus
+- [x] Health bar / HUD icons follow interpolated cached position (`Thing::m_cachedPos` at Object/Drawable +0x38 patched during blend)
 
 ## Decisions and notes
 
@@ -166,6 +167,8 @@ zh-60fps/
   - Fixed camera shake per-frame: `W3DView::update` (`0x76D030`, sig `81 EC E0 00 00 00 A1 ? ? ? ? 56 8B F1 8A 88 E9 27 00 00 84 C9 57 C6 44 24 0B 00 C6 44 24 13 00 74 30`) shake block `0x76D781..0x76D7D3`; fields at entry `ecx` +0x24 cos, +0x28 sin, +0x2C intensity (+0x1C/+0x20 offset), decay 0.75, threshold 0.01f. Optional hook: on active ticks save pre-shake state; on non-tick frames temporarily write pre-tick state, call orig, restore post-tick state → each 30 Hz shake step held for the tick window. Camera lock follow (`followFactor` static `0xA1C558`) and minor per-frame items (stealth secondary-material fade, cinematic text frames) remain documented limitations.
   - Added "What still runs at 30 Hz" sanity checklist to READMEs and docs/REVERSE_ENGINEERING.md (with tick-gating evidence and full timing inventory).
   - Vanilla smoke test on final v0.1.4 build (Steam `Game.dat`): all hooks installed incl. `W3DView::update @ 0x76d030`, `levelGainZRise=15.00`; 240 updates/s / 30.0 ticks/s in menu; shell map ~150-190 updates/s (4K) with 30.0 ticks/s, interp=354/63, parts=1726/1647; skirmish observed at engineFps=25 -> 25.0 logic ticks/s at 240 updates/s; no crashes. `v0.1.4-beta` packaged/published.
+
+- 2026-12-15 (eighth round): health bars / HUD icons stepped at 30 Hz on fast units (reported by user): `Drawable::drawIconUI` (from `W3DView::draw` -> `drawablePostDraw`, inside hooked draw) anchors icons via `Object::getHealthBoxPosition()` / `Drawable::getPosition()`, and `Thing::getPosition()` returns `&m_cachedPos` at Thing+0x38 (after Matrix3D +0x08..0x37), which `interp` did not patch (only Object+0x08 matrix; Object::reactToTransformChange syncs Drawable via setTransformMatrix, so both cachedPos copies stayed at logic-tick values). Verified layout from Thing.h and out-of-line getter `lea eax,[ecx+0x38]; ret` at 0x5A9440/0x735AB0. Fix in `src/interp.cpp`: `processObject` now receives the Drawable*; when a blend is applied save/temporarily overwrite `Object+0x38` and `Drawable+0x38` with blended translation (`mat[3]`, `mat[7]`, `mat[11]`) in Entry::savedPos/savedDrawPos, restore in `end()`. Covers health bar, veterancy, captions, ammo/contained pips, emoticons, construction percent, group/formation markers. v0.1.5-beta vanilla smoke test: 240 updates/s / 30.0 ticks/s menu, ~155-196 updates/s + 30.0 ticks/s 4K shell (`interp=354/63`, `parts=1697/1615`), no crash; visual retest by user pending.
 
 ## Out of scope
 

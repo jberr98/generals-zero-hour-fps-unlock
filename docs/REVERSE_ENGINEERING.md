@@ -174,7 +174,9 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
    translation lerp on indices 3/7/11 plus rotation quaternion nlerp
    (shortest path). After the draw the real `cur` matrix is restored. Jumps
    over 150 world units are treated as teleports and snap. Duplicate objects
-   in one frame are skipped by generation.
+   in one frame are skipped by generation. For blended objects the temporary
+   blended translation is also written into `Object+0x38` and `Drawable+0x38`
+   (`Thing::m_cachedPos`, see trap below) and restored in `end()`.
 
 ## 5. Traps found (and the fixes)
 
@@ -357,6 +359,29 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
   tick times (shortest-arc angle, snap on >1.2 rad jumps); logic callers still
   receive exact values. Vehicle body physics cache now also interpolates its
   4 output floats between ticks instead of repeating the last tick value.
+- **Health bars and HUD icons stepped at 30 Hz on fast units.**
+  `Drawable::drawIconUI()` runs from `W3DView::draw()` -> `drawablePostDraw`
+  (inside the hooked draw) every rendered frame. The health bar region comes
+  from `computeHealthRegion` -> `Object::getHealthBoxPosition()` ->
+  `getPosition()`, and other icons/captions call `Drawable::getPosition()`
+  directly. `Thing::getPosition()` returns `&m_cachedPos`, NOT the matrix:
+  in `Thing` the layout is vptr/template (`+0x00..+0x07`), `Matrix3D
+  m_transform` (`+0x08..+0x37`), `Coord3D m_cachedPos` (`+0x38..+0x43`),
+  `m_cachedAngle` (`+0x44`). The compiler emits out-of-line copies of the
+  getter (`lea eax,[ecx+0x38]; ret` at `0x5A9440` / `0x735AB0`).
+  `Object::reactToTransformChange` keeps `Drawable` in sync with
+  `Drawable::setTransformMatrix(Object::getTransformMatrix())`, so both
+  cached positions were still the logic-tick values while `interp` only
+  patched the matrix: the model moved smoothly but the health bar jumped at
+  30 Hz.
+  Fix in `src/interp.cpp`: `processObject(obj, draw, ...)` receives the
+  drawable too. When a blend is applied (and the touched entry is recorded),
+  save and temporarily overwrite `Object+0x38` and `Drawable+0x38` with the
+  blended translation (`mat[3]`, `mat[7]`, `mat[11]`); `end()` restores both
+  cached positions together with the matrix. This covers health bars,
+  veterancy, ammo/contained pips, emoticons, captions, construction percent
+  and group-numeral/formation markers. Do not patch `m_cachedAngle` /
+  `m_cachedDirVector` here; orientation caches are left alone.
 - **Promotion / rank-up world animation rose ~8x too fast.**
   `Object::onVeterancyLevelChanged` (`Object.cpp`) spawns the level-gain world
   animation via `InGameUI::addWorldAnimation(..., LevelGainAnimationZRise)`.
@@ -562,6 +587,12 @@ step at high FPS is expected):
   30 logic ticks/s in the 4K shell map (state/particle interpolation active,
   `interp=354/63`, `parts=1726/1647`), no crash. A skirmish session at Game
   Speed 25 was also observed in the log (25.0 logic ticks/s at 240 updates/s).
+- `v0.1.5-beta` fix: health bar / HUD icon anchoring now uses the blended
+  cached positions (see trap above). Vanilla smoke test of this build: all
+  hooks installed, 240 updates/s / 30.0 logic ticks/s in the menu, ~155-196
+  updates/s with 30.0 logic ticks/s in the 4K shell map (`interp=354/63`,
+  `parts=1697/1615`), no crash. Visual confirmation on fast-moving units is
+  pending user retest.
 - ShockWave test (earlier build, mod since removed): skirmish/combat ran
   fluently; playability rated 9.5-9.8/10 by the tester, with some custom unit
   ground ring decals showing fast alternate/merge visuals (see mods note
