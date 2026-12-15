@@ -1,0 +1,55 @@
+# Dependencias
+node_modules/
+.pnp/
+.pnp.js
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Builds
+dist/
+build/
+out/
+target/
+.next/
+.nuxt/
+coverage/
+
+# Entorno y secretos
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Editor / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Binarios de referencia del juego (no redistribuir)
+reference/
+
+# Salida del mod
+bin/
+
+# Dumps / artefactos de análisis
+*.dmp
+
+# Vendor: solo se versiona MinHook (necesario para compilar).
+# zh-src y thyme quedan como referencia local.
+vendor/*
+!vendor/minhook/
+
+# Capturas de diagnóstico
+*.png
+

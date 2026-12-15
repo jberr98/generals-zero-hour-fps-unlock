@@ -1,0 +1,22 @@
+; Optional configuration for ZH 60 FPS+.
+; The DLL works without this file (it uses the same values as defaults below).
+; To change settings, copy this file next to dinput8.dll in the game folder as
+; "zh-60fps.ini" and edit the values.
+
+[fps]
+; Render frame rate cap (FPS).
+TargetFps=240
+
+; Simulation ticks per second. 30 = original game speed.
+LogicHz=30
+
+; 1 = decouple logic from rendering (needed for more than 30 FPS without
+; speeding up the game).
+DecoupleLogic=1
+
+; 1 = real-time clock for W3D animations (animation rate follows render rate).
+AnimationClock=1
+
+; 1 = skip the internal W3DDisplay::draw limiter and enable transform
+; interpolation between logic ticks.
+UnlockDraw=1
