@@ -295,6 +295,26 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
      33 ms × 30 Hz). Only do this when the original will not early-return
      (`TheGlobalData->m_showSoftWaterEdge` (`+0x74`) and
      `TheWaterTransparency->m_transparentWaterDepth` (`+0xC`) non-zero).
+- **Terrain-tree sway/topple advances per draw.** `W3DTreeBuffer::drawTrees`
+  (`0x787D90`) runs from the terrain render pass every frame. Its inlined loop
+  advances wind sway (`m_curSwayStep`/`m_curSwayOffset` at `this+0xB68D4` /
+  `+0xB68AC`, 10 types), toppling (`updateTopplingTree`, `0x7887D0`), sink
+  timers (`TTree+0xB0`) and push-aside (`TTree+0x38/+0x3C`); at 240 FPS that
+  runs 8x. Fix: scale the sway step by `logicHz / measuredRate` for the call
+  (and keep refreshed steps from `updateSway`); on non-tick frames snapshot and
+  restore the toppling/push fields around the call and skip
+  `updateTopplingTree` so topple/sink/push keep the vanilla 30 Hz cadence.
+  `m_trees` is at `W3DTreeBuffer+0x4E58` (`sizeof(TTree)=0xB4`, `m_numTrees` at
+  `+0xB4AD8`, max 4000). `TTree` fields used: location Z `+0x08`, treeType
+  `+0x18`, pushAside `+0x38`, pushAsideDelta `+0x3C`, angular velocity `+0x60`,
+  topple state `+0x74`, angular accumulation `+0x78`, matrix `+0x80`
+  (0x30 bytes), sink frames `+0xB0`.
+- **Do not throttle `Drawable::updateDrawable`.** `GameClient::update` already
+  skips it when the logic frame did not change (`lastFrame == m_frame`), so
+  drawable fades, terrain-decal fade, client update modules and death visuals
+  run once per logic tick. `SlowDeathBehavior::update` (unit corpses sinking
+  and disappearing) is a GameLogic update and therefore stays 30 Hz; the tree
+  toppling/sink bug was entirely in `W3DTreeBuffer::drawTrees`.
 - **Particles simulate at 30 Hz but are interpolated for rendering.**
   `ParticleSystemManager::update()` (`0x4CEA00`) returns immediately if
   `TheGameLogic->getFrame()` (`[TheGameLogic+0x3C]`) has not changed; it runs

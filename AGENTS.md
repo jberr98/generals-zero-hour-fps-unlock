@@ -67,6 +67,7 @@ zh-60fps/
 | Build | `powershell -File scripts/build.ps1` |
 | Install | `powershell -File scripts/install.ps1 -Yes -Connector dinput8` (or `winmm`) |
 | Test host | `powershell -File scripts/test.ps1` |
+| Package release ZIP | `powershell -File scripts/package.ps1 -Version v0.1.0-beta` |
 | Play test | launch `Game.dat` (or Steam) and open `fps-unlock.log` |
 
 ## Conventions
@@ -98,6 +99,7 @@ zh-60fps/
 - [x] Building construction animation at 30 Hz (`m_constructionPercent` interpolation in `adjustTransformMtx`)
 - [x] Particle effects at 30 Hz (`ParticleSystemManager::update` gated by logic frame; 30 Hz simulation + render interpolation)
 - [x] Weapon recoil per draw (`W3DModelDraw::handleClientRecoil` tick-only)
+- [x] Tree wind sway, toppling, sink and push-aside at vanilla timing (`W3DTreeBuffer` hooks)
 - [x] Keyboard auto-repeat compensation (`Keyboard::update` + `createStreamMessages` tick-only)
 - [x] GenTool coexistence (hooks at load by signature, auto-disable on failure, low-rate note)
 - [x] Executable version detection (PE timestamp/size/checksum check with warning fallback)
@@ -144,6 +146,8 @@ zh-60fps/
   - Particles: `TheParticleSystemManager=0xA39CCC`, `ParticleSystemManager::update=0x4CEA00` (slot +0x10; early-out `[this+0x94]` vs `[TheGameLogic+0x3C]`), list sentinel `+0x80` (node next +0, value +8), system first particle `+0x25C`, particleType `+0x10` (2=DRAWABLE), Particle fields pos `+0x14/+0x18/+0x1C`, angle `+0x30`, size `+0x40`, next `+0x118`, system `+0x128`, personality `+0x12C`, createTimestamp `+0x14C`, alpha `+0x150`, RGB `+0x15C/+0x160/+0x164`. Hook snapshots prev/cur around the 30 Hz step into a compact live array and blends render fields in `HookDraw` (applied before draw, restored after; restore before simulation on update frames). **Trap:** Particle pool reuses addresses within a step; match identity by system+personality+createTimestamp (else prev=cur) and snap jumps > 400 units, otherwise new explosion/fire/smoke particles get interpolated from unrelated dead ones (stray/warped visual bugs). No VirtualQuery per particle in hot path (caused 15-30 FPS). Log prints `parts=tracked/blended`.
   - Version detection: PE check `TimeDateStamp=0x67B6D753`, `SizeOfImage=0x690000`, `CheckSum=0x6471B6`; unknown builds log a warning and rely on signatures/essential-hook auto-disable.
 - 2026-12-15 (beta release): unit build-clock cameo flickered because `GadgetButtonDrawInverseClock` (0x5AC930) sets `PushButtonData::drawClock` and the button draw clears it each frame while `InGameUI::update` ran only on ticks. Hook remembers active clocks, re-applies them every frame in `HookDraw`, and interpolates percent between ticks; pruned per InGameUI tick. Split into `fps-unlock.dll` core + connectors `dinput8.dll` and `winmm.dll` (full 192 named system winmm exports forwarded via naked stubs to System32\winmm.dll; incomplete proxy failed with 0xC0000139 due to mss32/bink imports). Renamed log to `fps-unlock.log`, INI to `fps-unlock.ini` (legacy `zh-60fps.ini` fallback). Published public beta v0.1.0-beta with README EN/ES/PT-BR, DISCLAIMER (AI assistance), MIT LICENSE; docs state GenTool not compatible yet. Beta known issues: some construction animations may still step at 30 Hz; full gameplay play-testing pending; camera lock/shake per-frame; replay camera extra messages.
+- 2026-12-15 (fourth round): terrain trees ran wind sway + toppling/sink/push-aside per rendered frame inside `W3DTreeBuffer::drawTrees` (0x787D90), so trees swayed like strong wind and toppled trees disappeared ~8x fast. Fix: scale `m_curSwayStep` (+0xB68D4, 10 types) by `logicHz/measuredRate` during the call; on non-tick frames snapshot/restore `TTree` motion fields (`m_trees=+0x4E58`, size 0xB4, count +0xB4AD8) and hook `updateTopplingTree` (0x7887D0) to skip non-tick fall integration. Sink frames +0xB0, pushAside +0x38/+0x3C, angular velocity +0x60, state +0x74, accumulation +0x78, matrix +0x80. Unit corpses are NOT affected: `SlowDeathBehavior::update` is a GameLogic update (30 Hz), and `GameClient::update` skips `Drawable::updateDrawable` while `m_frame` is unchanged (`lastFrame == m_frame`), so drawable fades/decal fades run once per tick.
+- 2026-12-15: launching `Game.dat` directly can crash during init (Steam DRM/context); use `steam://rungameid/2732960` for play tests. Direct launch worked earlier but is not reliable.
 
 ## Out of scope
 

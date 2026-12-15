@@ -137,6 +137,26 @@ const char* kInverseClockSig =
 	"56 8B 74 24 08 85 F6 74 29 8B CE E8 ? ? ? ? 85 C0 75 05 E8 ? ? ? ? "
 	"8B 4C 24 0C 8B 54 24 10 89 48 04 50 8B CE C6 00 02 89 50 08 E8 ? ? ? ? 5E C3";
 
+// W3DTreeBuffer::drawTrees(): advances the terrain-tree wind sway offset by
+// m_curSwayStep[] on every render frame (m_curSwayOffset at this+0xB68AC,
+// m_curSwayStep at this+0xB68D4, 10 types). Scale the step for the duration of
+// the call so sway speed matches the vanilla 30 Hz rate, then restore the
+// saved base steps (updateSway may have refreshed them inside the call).
+// Its inlined tree-motion loop also advances toppling trees, sink timers and
+// push-aside per render frame; those steps are held/frozen on non-tick frames
+// in HookTreeDraw so they stay at 30 Hz like vanilla.
+const char* kTreeDrawSig =
+	"55 8B EC 81 EC BC 01 00 00 53 56 57 8B F9 8A 87 E0 4A 0B 00 84 C0 "
+	"0F 84 ? ? ? ? 8B 0D ? ? ? ? 8D B1 9C 0D 01 00";
+
+// W3DTreeBuffer::updateTopplingTree(TTree*): called only from drawTrees for
+// TOPPLE_FALLING/TOPPLE_FOGGED trees; advances the fall and can trigger bounce
+// FX. Skip it on non-tick frames together with the frozen motion fields.
+const char* kToppleUpdateSig =
+	"83 EC 24 56 8B 74 24 2C 8B 46 74 85 C0 57 0F 84 ? ? ? ? 83 F8 04 "
+	"0F 84 ? ? ? ? 8B 46 18 8B D0 C1 E2 04 03 D0 A1 ? ? ? ? 85 C0 "
+	"8B BC 91 ? ? ? ?";
+
 using FnThiscall = void(__fastcall*)(void* self, void* edx);
 
 uintptr_t g_base = 0;
@@ -185,6 +205,43 @@ constexpr int kMaxClocks = 64;
 ClockEntry g_clocks[kMaxClocks];
 int g_clockCount = 0;
 uint32_t g_clockGen = 1;
+
+// Terrain tree sway (W3DTreeBuffer per-draw wind offsets) and tree motion
+// (toppling/sinking/push-aside), updated inside W3DTreeBuffer::drawTrees.
+using TreeDrawFn = void(__fastcall*)(void* self, void* edx, void* camera, void* lights);
+TreeDrawFn g_origTreeDraw = nullptr;
+using ToppleUpdateFn = void(__fastcall*)(void* self, void* edx, void* tree);
+ToppleUpdateFn g_origUpdateTopplingTree = nullptr;
+constexpr int kTreeSwayStepOffset = 0xB68D4;
+constexpr int kTreeSwayTypes = 10;
+// TTree layout / W3DTreeBuffer offsets from drawTrees and updateTopplingTree.
+constexpr int kTreesOffset = 0x4E58;              // m_trees[0]
+constexpr int kTreeArraySize = 0xB4;              // sizeof(TTree)
+constexpr int kTreeCountOffset = 0xB4AD8;         // m_numTrees
+constexpr int kMaxTrees = 4000;                   // m_trees[MAX_TREES]
+constexpr int kTreeLocationZOffset = 0x08;
+constexpr int kTreeTypeOffset = 0x18;
+constexpr int kTreePushAsideOffset = 0x38;
+constexpr int kTreePushAsideDeltaOffset = 0x3C;
+constexpr int kTreeAngVelOffset = 0x60;
+constexpr int kTreeToppleStateOffset = 0x74;
+constexpr int kTreeAngAccumOffset = 0x78;
+constexpr int kTreeMtxOffset = 0x80;              // Matrix3D (0x30 bytes)
+constexpr int kTreeSinkFramesOffset = 0xB0;
+struct TreeMotionSnapshot
+{
+	int index;
+	float locationZ;
+	float pushAside;
+	float pushAsideDelta;
+	float angularVelocity;
+	float angularAccumulation;
+	unsigned int sinkFramesLeft;
+	int toppleState;
+	unsigned char mtx[0x30];
+};
+TreeMotionSnapshot g_treeSnapshots[kMaxTrees];
+int g_treeSnapshotCount = 0;
 
 // Keyboard input (frame-counted key repeat: run on logic ticks only).
 using KeyboardFn = void(__fastcall*)(void* self, void* edx);
@@ -1025,6 +1082,120 @@ void __fastcall HookTransitionsUpdate(void* self, void* edx)
 	g_origTransitionsUpdate(self, edx);
 }
 
+void __fastcall HookUpdateTopplingTree(void* self, void* edx, void* tree)
+{
+	if (g_activeState == 1 && !g_tickThisUpdate)
+		return;
+	g_origUpdateTopplingTree(self, edx, tree);
+}
+
+void snapshotTreeMotions(void* self)
+{
+	g_treeSnapshotCount = 0;
+	if (!isReadable((char*)self + kTreeCountOffset, 4))
+		return;
+	const int count = *(const int*)((char*)self + kTreeCountOffset);
+	if (count <= 0 || count > kMaxTrees ||
+		!isReadable((char*)self + kTreesOffset, (size_t)count * kTreeArraySize))
+		return;
+	const char* base = (const char*)self + kTreesOffset;
+	for (int i = 0; i < count; i++)
+	{
+		const char* t = base + (size_t)i * kTreeArraySize;
+		const int treeType = *(const int*)(t + kTreeTypeOffset);
+		const int state = *(const int*)(t + kTreeToppleStateOffset);
+		const float pushDelta = *(const float*)(t + kTreePushAsideDeltaOffset);
+		if (treeType < 0 || (state == 0 && pushDelta == 0.0f))
+			continue;
+		TreeMotionSnapshot& s = g_treeSnapshots[g_treeSnapshotCount++];
+		s.index = i;
+		s.locationZ = *(const float*)(t + kTreeLocationZOffset);
+		s.pushAside = *(const float*)(t + kTreePushAsideOffset);
+		s.pushAsideDelta = pushDelta;
+		s.angularVelocity = *(const float*)(t + kTreeAngVelOffset);
+		s.angularAccumulation = *(const float*)(t + kTreeAngAccumOffset);
+		s.sinkFramesLeft = *(const unsigned int*)(t + kTreeSinkFramesOffset);
+		s.toppleState = state;
+		memcpy(s.mtx, t + kTreeMtxOffset, sizeof(s.mtx));
+	}
+}
+
+void restoreTreeMotions(void* self)
+{
+	if (g_treeSnapshotCount <= 0)
+		return;
+	char* base = (char*)self + kTreesOffset;
+	for (int i = 0; i < g_treeSnapshotCount; i++)
+	{
+		const TreeMotionSnapshot& s = g_treeSnapshots[i];
+		char* t = base + (size_t)s.index * kTreeArraySize;
+		*(float*)(t + kTreeLocationZOffset) = s.locationZ;
+		*(float*)(t + kTreePushAsideOffset) = s.pushAside;
+		*(float*)(t + kTreePushAsideDeltaOffset) = s.pushAsideDelta;
+		*(float*)(t + kTreeAngVelOffset) = s.angularVelocity;
+		*(float*)(t + kTreeAngAccumOffset) = s.angularAccumulation;
+		*(unsigned int*)(t + kTreeSinkFramesOffset) = s.sinkFramesLeft;
+		*(int*)(t + kTreeToppleStateOffset) = s.toppleState;
+		memcpy(t + kTreeMtxOffset, s.mtx, sizeof(s.mtx));
+	}
+	g_treeSnapshotCount = 0;
+}
+
+void __fastcall HookTreeDraw(void* self, void* edx, void* camera, void* lights)
+{
+	if (g_activeState != 1 || !self ||
+		!isReadable((char*)self + kTreeSwayStepOffset, kTreeSwayTypes * 4))
+	{
+		g_origTreeDraw(self, edx, camera, lights);
+		return;
+	}
+	const bool freezeMotion = !g_tickThisUpdate;
+	if (freezeMotion)
+		snapshotTreeMotions(self);
+
+	double rate = g_measuredRate;
+	if (rate < (double)g_opt.logicHz)
+		rate = (double)g_opt.logicHz;
+	const float factor = (float)((double)g_opt.logicHz / rate);
+	bool scaled = factor < 0.999f;
+	float oldSteps[kTreeSwayTypes];
+	float scaledSteps[kTreeSwayTypes];
+	float* stepPtr = (float*)((char*)self + kTreeSwayStepOffset);
+	if (scaled)
+	{
+		for (int i = 0; i < kTreeSwayTypes; i++)
+		{
+			oldSteps[i] = stepPtr[i];
+			scaledSteps[i] = oldSteps[i] * factor;
+			stepPtr[i] = scaledSteps[i];
+		}
+	}
+
+	g_origTreeDraw(self, edx, camera, lights);
+
+	if (scaled)
+	{
+		// If updateSway ran inside the call it replaced the array with fresh
+		// unscaled base steps; keep those. Otherwise restore the base steps.
+		bool unchanged = true;
+		for (int i = 0; i < kTreeSwayTypes; i++)
+		{
+			if (stepPtr[i] != scaledSteps[i])
+			{
+				unchanged = false;
+				break;
+			}
+		}
+		if (unchanged)
+		{
+			for (int i = 0; i < kTreeSwayTypes; i++)
+				stepPtr[i] = oldSteps[i];
+		}
+	}
+	if (freezeMotion)
+		restoreTreeMotions(self);
+}
+
 // InGameUI::update(): run once per logic tick while active (vanilla 30 Hz).
 void __fastcall HookInGameUIUpdate(void* self, void* edx)
 {
@@ -1522,6 +1693,10 @@ bool installHooks()
 		(LPVOID)&HookWaterFlush, (LPVOID*)&g_origWaterFlush, false);
 	installSigHook("GameWindowTransitionsHandler::update", kTransitionsUpdateSig,
 		(LPVOID)&HookTransitionsUpdate, (LPVOID*)&g_origTransitionsUpdate, false);
+	installSigHook("W3DTreeBuffer::drawTrees", kTreeDrawSig,
+		(LPVOID)&HookTreeDraw, (LPVOID*)&g_origTreeDraw, true);
+	installSigHook("W3DTreeBuffer::updateTopplingTree", kToppleUpdateSig,
+		(LPVOID)&HookUpdateTopplingTree, (LPVOID*)&g_origUpdateTopplingTree, false);
 	installSigHook("InGameUI::update", kInGameUIUpdateSig,
 		(LPVOID)&HookInGameUIUpdate, (LPVOID*)&g_origInGameUIUpdate, true);
 	installSigHook("GadgetButtonDrawInverseClock", kInverseClockSig,

@@ -24,8 +24,13 @@ la simulación en el tick lógico original de **30 Hz**.
   de edificios, arrastre/rotación) actualizados cada frame, con velocidad de
   scroll compensada a la vanilla.
 - **Tiempos vanilla** para menús, UI en partida, auto-repetición de teclado,
-  física de carrocería de vehículos, retroceso de armas y olas de la costa.
+  física de carrocería de vehículos, retroceso de armas, viento, caída y
+  hundimiento de árboles y olas de la costa.
 - **Pantallas de carga y multijugador** quedan intactos (100% vanilla).
+- **Objetivo de compatibilidad con mods**: apunta a compatibilidad completa
+  con otros mods (no modifica datos del juego, usa firmas binarias, conserva
+  la carga de plugins `.asi` y los conectores evitan conflictos de nombres de
+  DLL), aunque no está garantizada con todos los mods.
 - **Núcleo + conectores**: un DLL núcleo (`fps-unlock.dll`) y conectores finos
   (`dinput8.dll`, `winmm.dll`) para elegir un nombre de DLL que no choque con
   otros mods en la carpeta del juego.
@@ -40,17 +45,21 @@ para una versión posterior.
 
 ## Instalación
 
-1. Descarga o compila los archivos:
-   - `fps-unlock.dll` — el núcleo del mod (obligatorio).
-   - Elige **un** conector:
-     - `dinput8.dll` — conector por defecto (reenvía `DirectInput8Create`).
-     - `winmm.dll` — conector alternativo (reenvía toda la tabla de exports de
-       WinMM). Úsalo si otro mod ya incluye su propio `dinput8.dll`.
-2. Copia `fps-unlock.dll` y el conector elegido junto a `Game.dat` /
-   `Generals.exe` en la carpeta del juego.
+Descarga el ZIP de la release (incluye el núcleo, ambos conectores, el INI de
+ejemplo, `INSTALL.txt` y la documentación):
+
+1. Cierra el juego y extrae el ZIP donde quieras.
+2. Copia `fps-unlock.dll` (núcleo, obligatorio) y **un** conector a la carpeta
+   del juego, junto a `Game.dat` / `Generals.exe`:
+   - `dinput8.dll` — conector por defecto (reenvía `DirectInput8Create`).
+   - `winmm.dll` — conector alternativo (reenvía todos los exports de WinMM).
+     Úsalo si otro mod ya incluye su propio `dinput8.dll`.
 3. Opcional: copia `fps-unlock.ini.example` como `fps-unlock.ini` en la misma
    carpeta y edítalo.
 4. Inicia el juego normalmente.
+
+Las instrucciones rápidas también están en [`INSTALL.txt`](INSTALL.txt)
+(inglés, español y portugués).
 
 Solo hace falta un conector. Pueden coexistir, pero ambos cargan el mismo
 núcleo. Para desinstalar, borra `fps-unlock.dll` y el DLL conector de la carpeta
@@ -116,6 +125,12 @@ cargan y reenvían las llamadas a `System32`.
   altos FPS.
 - El multijugador queda intencionalmente en vanilla.
 - La convivencia con GenTool no está soportada en esta beta (planeada).
+- **Compatibilidad con mods:** la compatibilidad completa con otros mods es un
+  objetivo, pero no está garantizada; prueba con tu conjunto de mods e informa
+  conflictos.
+- El viento de los árboles es suave, pero la caída, el hundimiento y el empuje
+  lateral de los árboles mantienen el paso vanilla de 30 Hz y pueden verse a
+  saltos con FPS altos.
 - El código asistido por IA puede contener errores; ver
   [DISCLAIMER.md](DISCLAIMER.md).
 
@@ -158,6 +173,9 @@ comprueba sus exports y la degradación segura del núcleo fuera de `Game.dat`.
 - La UI/input/física contados por frame (transiciones de UI, UI en partida,
   teclado, física de vehículos, retroceso de armas) se limitan a ticks lógicos;
   los relojes de construcción se reaplican e interpolan cada frame.
+- El viento de los árboles se escala con el tiempo real entre frames; la caída,
+  el hundimiento y el empuje lateral se congelan en frames intermedios para
+  conservar el ritmo vanilla de 30 Hz.
 - Las actualizaciones de terreno corren una vez por tick lógico; el tiempo de
   olas y las velocidades de scroll/ajuste de cámara se compensan a vanilla.
 

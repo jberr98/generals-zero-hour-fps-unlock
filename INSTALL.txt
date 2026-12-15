@@ -1,0 +1,79 @@
+FPS Unlock for C&C Generals: Zero Hour (ZH 60 FPS+) - Install Guide
+====================================================================
+
+ENGLISH (primary)
+-----------------
+1. Close the game.
+2. Extract this ZIP anywhere.
+3. Copy fps-unlock.dll and ONE connector into the game folder
+   (the folder containing Game.dat / Generals.exe):
+     - dinput8.dll  (default; use if no other mod uses this name)
+     - winmm.dll    (alternative if another mod already uses dinput8.dll)
+4. Optional: copy fps-unlock.ini.example as fps-unlock.ini and edit it.
+5. Launch the game normally.
+6. Check fps-unlock.log next to fps-unlock.dll. Active mode should show
+   ~240 updates/s (may vary with scene load) and 30.0 logic ticks/s.
+
+Notes:
+- Only one connector is needed; both load the same fps-unlock.dll core.
+- Remove fps-unlock.dll and the connector DLL to uninstall.
+- This beta is NOT compatible with GenTool (d3d8.dll). Disable/remove GenTool
+  before testing. Compatibility with GenTool is planned.
+- The mod aims for full compatibility with other mods (no game data is
+  modified, hooks are signature-based, existing .asi plugins are loaded, and
+  connectors avoid DLL name conflicts), but full mod compatibility is NOT
+  guaranteed.
+- Beta software developed with AI assistance; provided "as is", without
+  warranty. Back up your saves. See DISCLAIMER.md and LICENSE.
+
+
+ESPAÑOL
+-------
+1. Cierra el juego.
+2. Extrae este ZIP en cualquier carpeta.
+3. Copia fps-unlock.dll y UN conector a la carpeta del juego
+   (donde están Game.dat / Generals.exe):
+     - dinput8.dll  (por defecto; úsalo si ningún otro mod usa ese nombre)
+     - winmm.dll    (alternativa si otro mod ya usa dinput8.dll)
+4. Opcional: copia fps-unlock.ini.example como fps-unlock.ini y edítalo.
+5. Inicia el juego normalmente.
+6. Revisa fps-unlock.log junto a fps-unlock.dll. En modo activo debe mostrar
+   ~240 updates/s (puede variar según la escena) y 30.0 logic ticks/s.
+
+Notas:
+- Solo hace falta un conector; ambos cargan el mismo núcleo fps-unlock.dll.
+- Para desinstalar, borra fps-unlock.dll y el DLL conector.
+- Esta beta NO es compatible con GenTool (d3d8.dll). Desactiva o quita
+  GenTool antes de probar. La compatibilidad con GenTool está planeada.
+- El mod apunta a compatibilidad completa con otros mods (no modifica datos
+  del juego, usa firmas binarias, carga plugins .asi existentes y los
+  conectores evitan conflictos de nombres de DLL), pero la compatibilidad
+  completa con mods NO está garantizada.
+- Software beta desarrollado con asistencia de IA; se entrega "tal cual", sin
+  garantía. Haz copia de seguridad de tus partidas. Ver DISCLAIMER.md y LICENSE.
+
+
+PORTUGUÊS (BRASIL)
+------------------
+1. Feche o jogo.
+2. Extraia este ZIP em qualquer pasta.
+3. Copie fps-unlock.dll e UM conector para a pasta do jogo
+   (onde estão Game.dat / Generals.exe):
+     - dinput8.dll  (padrão; use se nenhum outro mod usar este nome)
+     - winmm.dll    (alternativa se outro mod já usar dinput8.dll)
+4. Opcional: copie fps-unlock.ini.example como fps-unlock.ini e edite.
+5. Inicie o jogo normalmente.
+6. Verifique fps-unlock.log ao lado de fps-unlock.dll. O modo ativo deve
+   mostrar ~240 updates/s (pode variar conforme a cena) e 30.0 logic ticks/s.
+
+Notas:
+- Apenas um conector é necessário; ambos carregam o mesmo núcleo fps-unlock.dll.
+- Para desinstalar, apague fps-unlock.dll e o DLL conector.
+- Esta beta NÃO é compatível com o GenTool (d3d8.dll). Desative/remova o
+  GenTool antes de testar. A compatibilidade com GenTool está planejada.
+- O mod busca compatibilidade completa com outros mods (não altera dados do
+  jogo, usa assinaturas binárias, carrega plugins .asi existentes e os
+  conectores evitam conflitos de nome de DLL), mas a compatibilidade completa
+  com mods NÃO é garantida.
+- Software beta desenvolvido com auxílio de IA; fornecido "como está", sem
+  garantia. Faça backup dos seus saves. Veja DISCLAIMER.md e LICENSE.

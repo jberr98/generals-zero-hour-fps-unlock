@@ -23,8 +23,13 @@ Single-mod solution for **Command & Conquer: Generals – Zero Hour** (Steam
   rotation) update every rendered frame, with scroll speed compensated to
   vanilla.
 - **Vanilla timing** for menus, in-game UI, keyboard auto-repeat, vehicle
-  body physics, weapon recoil and shore waves.
+  body physics, weapon recoil, tree wind sway, tree toppling/sinking and shore
+  waves.
 - **Loading screens and multiplayer** are left untouched (100% vanilla).
+- **Mod compatibility goal**: aims for full compatibility with other mods
+  (no game data modified, signature-based hooks, `.asi` loading preserved,
+  connector options avoid DLL name conflicts), though full compatibility with
+  every mod is not guaranteed.
 - **Core + connectors layout**: one core DLL (`fps-unlock.dll`) and thin proxy
   connectors (`dinput8.dll`, `winmm.dll`) so you can pick a DLL name that does
   not conflict with other mods in your game folder.
@@ -38,17 +43,21 @@ supported yet. Compatibility with GenTool is planned for a later release.
 
 ## Installation
 
-1. Download or build the release files:
-   - `fps-unlock.dll` — the core mod (required).
-   - Choose **one** connector:
-     - `dinput8.dll` — default connector (forwards `DirectInput8Create`).
-     - `winmm.dll` — alternative connector (forwards the full WinMM export
-       table). Use this if another mod already ships its own `dinput8.dll`.
-2. Copy `fps-unlock.dll` and the chosen connector into the game folder next to
-   `Game.dat` / `Generals.exe`.
+Download the release ZIP (it includes the core, both connectors, the example
+INI, `INSTALL.txt` and the documentation):
+
+1. Close the game and extract the ZIP anywhere.
+2. Copy `fps-unlock.dll` (core, required) and **one** connector into the game
+   folder next to `Game.dat` / `Generals.exe`:
+   - `dinput8.dll` — default connector (forwards `DirectInput8Create`).
+   - `winmm.dll` — alternative connector (forwards every named WinMM export).
+     Use this if another mod already ships its own `dinput8.dll`.
 3. Optional: copy `fps-unlock.ini.example` to `fps-unlock.ini` in the same
    folder and edit it.
 4. Launch the game normally.
+
+Quick instructions are also in [`INSTALL.txt`](INSTALL.txt) (English, Spanish
+and Portuguese).
 
 Only one connector is needed. They can coexist, but both simply load the same
 core DLL. To uninstall, delete `fps-unlock.dll` and the connector DLL from the
@@ -109,12 +118,16 @@ and forward the system DLL calls to `System32`.
   visual edge cases (e.g. unit/production animations and a few building
   construction animations); the build-clock overlay is interpolated and kept
   visible every frame.
+- Tree wind sway is smooth, but tree toppling, sink and push-aside motion keeps
+  the vanilla 30 Hz step and can look stepped at high FPS.
 - Camera lock follow and camera shake damping are still per-frame client
   effects and run faster than vanilla at high FPS.
 - The `Save camera in replays` option can record extra replay camera messages
   at high FPS.
 - Multiplayer is intentionally left vanilla.
 - GenTool coexistence is not supported in this beta (planned).
+- **Mod compatibility:** full compatibility with other mods is a goal, but it
+  is not guaranteed; test with your mod set and report conflicts.
 - AI-assisted code may contain bugs; see [DISCLAIMER.md](DISCLAIMER.md).
 
 ## Build
@@ -141,6 +154,14 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Yes -Connector din
 `scripts\test.ps1` builds a 32-bit host that loads both connectors and checks
 their exports plus safe degradation of the core outside `Game.dat`.
 
+Package the release ZIP (core, both connectors, example INI and docs):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v0.1.0-beta
+```
+
+Output: `bin\zh-60fps-v0.1.0-beta.zip`.
+
 ## How it works
 
 - `GameEngine::update` is hooked by binary signature at DLL load time (before
@@ -155,6 +176,9 @@ their exports plus safe degradation of the core outside `Game.dat`.
 - Frame-counted UI/input/physics (UI transitions, in-game UI, keyboard,
   vehicle physics, weapon recoil) are throttled to logic ticks; build clocks are
   re-applied and interpolated every rendered frame.
+- Terrain-tree wind sway is scaled by the real frame time; toppling, sink and
+  push-aside motion is frozen on intermediate frames so it keeps the vanilla
+  30 Hz cadence.
 - Terrain visual updates run once per logic tick; shore wave time and camera
   scroll/zoom-adjust speeds are compensated to vanilla timing.
 
