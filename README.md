@@ -21,11 +21,15 @@ Known limitations:
   driven by construction percent, updated by logic at 30 Hz).
 - Particle effects (e.g. explosion dirt) are simulated once per logic frame, so
   they still step at 30 Hz.
+- Weapon recoil (`handleClientRecoil`) is still integrated per draw.
 - Keyboard key auto-repeat is counted per client update, so it repeats faster
   while the mod is active.
 - The `Save camera in replays` option can record extra camera messages at high FPS.
 - Only active in single player, skirmish, campaign/challenge and the shell menu;
   multiplayer is vanilla.
+- GenTool (`d3d8.dll`) can be used together with this mod, but GenTool's own
+  FPS Limit must be raised/disabled in its in-game menu (Insert), otherwise
+  GenTool caps the game at ~30 FPS.
 
 Reverse engineering notes, traps and porting recipe:
 [`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md).
@@ -70,8 +74,10 @@ reference and are not versioned or redistributed.
 
 - `dinput8.dll` proxy: the game imports `DirectInput8Create`; it is forwarded
   to the system `dinput8.dll` and `.asi` plugins in the game folder are loaded.
-- `GameEngine::update` is hooked by binary signature; every other function is
-  resolved at runtime via vtables/globals (no hardcoded per-function addresses).
+- `GameEngine::update`, `GameLogic::update`, `TerrainVisual::update` and
+  `Display::draw` are hooked by binary signature at DLL load time (before other
+  mods initialize); the rest are resolved by signature too. If an essential
+  hook fails, the mod disables itself and keeps the game vanilla.
 - `TheGameClient->UPDATE()` runs every rendered frame (mouse, building
   placement ghost, camera drag, UI, frame tick) so mouse-driven visuals are
   smooth. `TheGameLogic->UPDATE()` runs once per 1/30 s step. Render pacing is
@@ -79,9 +85,12 @@ reference and are not versioned or redistributed.
 - `MSG_FRAME_TICK` drives camera scrolling in `LookAtXlat`; the GlobalData scroll
   speed factors are scaled by `logicHz / measuredUpdateRate` so scrolling stays
   smooth every frame at vanilla speed.
-- Scripted camera movements (`W3DView::updateCameraMovements`) are throttled to
-  30 Hz and `TheW3DFrameLengthInMsec` stays at vanilla 33 ms, so camera paths
-  and rotates play at the original speed regardless of render FPS.
+- Scripted camera movements run every frame with the real frame delta in
+  `TheW3DFrameLengthInMsec`; frame-counted rotate/pitch/zoom moves in progress
+  during loading are rescaled on activation. UI transitions
+  (`GameWindowTransitionsHandler::update`) run once per logic tick.
+- `Drawable::calcPhysicsXform` (per-draw vehicle spring/damper wobble) runs once
+  per logic tick and its result is cached for intermediate frames.
 - `WW3D::Sync` receives a QPC-based animation clock (frozen while the game is
   paused).
 - `W3DTerrainVisual::update` (river UVs / water bump frames) runs once per logic

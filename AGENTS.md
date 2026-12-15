@@ -91,7 +91,9 @@ zh-60fps/
 - [ ] Verify skirmish, campaign and challenge mode in real play
 - [ ] Building construction animation at 30 Hz (likely `m_constructionPercent` with `ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT`) — offset not located yet
 - [ ] Particle effects at 30 Hz (`ParticleSystemManager::update` is gated by logic frame)
+- [ ] Weapon recoil per draw (`W3DModelDraw::handleClientRecoil`)
 - [ ] Keyboard auto-repeat compensation (currently repeats faster at high update rate)
+- [x] GenTool coexistence (hooks at load by signature, auto-disable on failure, low-rate note)
 - [ ] Executable version detection
 - [ ] Push to GitHub (remote pending)
 
@@ -120,6 +122,9 @@ zh-60fps/
   - particles: `ParticleSystemManager::update` returns early unless `TheGameLogic->getFrame()` changed → explosion dirt/particles remain 30 Hz (known limitation).
   - keyboard: `Keyboard::m_inputFrame++` per update → key auto-repeat faster (known limitation).
 - 2026-12-15: docs/REVERSE_ENGINEERING.md written with all offsets, traps and a porting recipe; all code/docs/scripts switched to English and git history restarted from this point.
+- 2026-12-15 (second round): menus still fast → `GameWindowTransitionsHandler::update` (0x5153C0) advances `TransitionGroup::m_currentFrame++` per call; hook runs it only on logic ticks. Intro camera now smooth and correct speed: `W3DView::updateCameraMovements` runs every frame; `TheW3DFrameLengthInMsec` = real frame delta while active; frame-counted rotate/pitch/zoom moves already in progress on activation are rescaled (`rescaleViewCameraAnimations`, offsets zoom +0x114/+0x118/+0x134, pitch +0xEC/+0xF0/+0x110, rotate +0xB8/+0xBC/+0xC8/+0xE8). Vehicle wobble ("radar van") was per-draw client physics: `Drawable::calcPhysicsXform` (0x470B60, found via `ShowClientPhysics` GlobalData offset 0x714 → `applyPhysicsXform` 0x470920) now runs on logic ticks only, with a per-drawable `PhysicsXformInfo` (4 floats) cache reused on intermediate frames.
+- 2026-12-15: GenTool (`d3d8.dll` in game folder) coexistence. Hooks installed lazily at first update failed with MinHook status 10 (`MH_ERROR_MEMORY_PROTECT`) for Display::draw, GameLogic::update and TerrainVisual::update; half-active mode caused black screen (logic ran 8x). Fix: all hooks installed at DLL load by signature (essential: GameEngine::update, GameLogic::update, Display::draw, TerrainVisual::update; optional: Sync, WaterTracks flush, transitions, calcPhysics). If an essential hook fails, active mode stays off (`g_hooksFailed`) and the failure is logged once with MH status + target bytes; no retry loop. Tested with GenTool's d3d8.dll: all hooks install, game stable at ~30 FPS (GenTool's own FPS limiter caps it; raise/disable FPS Limit in its Insert menu for 240 FPS), `note: update rate ... below TargetFps` logged once. Without GenTool: 240 updates/s + 30.0 ticks/s before shell, ~230 in shell (445 tracked, ~70-120 blended), stable for 165 s.
+- 2026-12-15: release build has no `-nologo`; intro movies take ~2 minutes before shell map loads. `Options.ini` observed with `ShowSoftWaterEdge = no` (water flush early-out guard required).
 
 ## Out of scope
 

@@ -54,6 +54,17 @@ const char* kEngineUpdateSig =
 	"A1 ? ? ? ? 8B 50 04 8D 48 04 FF 52 10 8B 0D ? ? ? ? 8B 01 FF 50 10 "
 	"8B 0D ? ? ? ? 8B 11 FF 52 10 8B 0D ? ? ? ? E8 ? ? ? ? 8B 0D ? ? ? ? 85 C9 74 05";
 
+// Essential anchors (installed at DLL load by signature so another mod
+// cannot make the hook fail by touching those functions first).
+const char* kDisplayDrawSig =
+	"64 A1 00 00 00 00 6A FF 68 ? ? ? ? 50 A1 ? ? ? ? 64 89 25 00 00 00 00 "
+	"83 EC 34 85 C0 53 55 56 57 8B E9";
+const char* kGameLogicUpdateSig =
+	"6A FF 68 ? ? ? ? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 83 EC 1C "
+	"53 55 56 57 8B F9 8A 5F 54";
+const char* kTerrainVisualUpdateSig =
+	"56 8B F1 E8 ? ? ? ? 8B 4E 10 85 C9 5E 74 05 E9 ? ? ? ? C3";
+
 // WW3D::Sync(unsigned int): its only caller is W3DDisplay::draw.
 const char* kWw3dSyncSig =
 	"A1 ? ? ? ? 8B 4C 24 04 A3 ? ? ? ? 89 0D ? ? ? ? C3";
@@ -64,11 +75,15 @@ const char* kWw3dSyncSig =
 const char* kWaterTracksFlushSig =
 	"55 8B EC 81 EC 8C 00 00 00 A1 ? ? ? ? 53 56 57 8B F9 8A 48 74 84 C9 0F 84";
 
-// W3DView::updateCameraMovements(): advances scripted camera movements
-// (rotate/pitch/zoom count frames, waypoint paths add TheW3DFrameLengthInMsec).
-const char* kViewCameraUpdateSig =
-	"56 8B F1 8A 8E 34 01 00 00 32 C0 84 C9 74 09 8B CE E8 ? ? ? ? B0 01 "
-	"8A 8E 10 01 00 00 84 C9 74 09";
+// GameWindowTransitionsHandler::update(): UI transition groups advance
+// m_currentFrame++ per call (menu/button/window transitions, assumed 30 Hz).
+const char* kTransitionsUpdateSig =
+	"83 EC 08 53 55 8B E9 8B 45 14 56 8B 75 0C 33 DB 3B C6 74 05 89 45 18 EB 03 89 5D 18 3B F3";
+
+// Drawable::calcPhysicsXform(PhysicsXformInfo&): per-draw client-only spring
+// /damper simulation for vehicle body wobble (wheels, treads, hover, thrust).
+const char* kCalcPhysicsXformSig =
+	"53 55 8B E9 8B 85 88 00 00 00 85 C0 56 57 74 08 8B 80 7C 01 00 00 EB 02 33 C0";
 
 using FnThiscall = void(__fastcall*)(void* self, void* edx);
 
@@ -91,10 +106,31 @@ double g_waveAccum = 0.0;
 double g_waveLastMs = 0.0;
 bool g_waveClockValid = false;
 
-// W3DView::updateCameraMovements returns Bool (AL only!).
-using ViewCameraFn = unsigned char(__fastcall*)(void* self, void* edx);
-ViewCameraFn g_origViewCameraUpdate = nullptr;
-bool g_viewCameraHooked = false;
+// UI transitions (frame-counted per update: run on logic ticks only).
+using TransitionsFn = void(__fastcall*)(void* self, void* edx);
+TransitionsFn g_origTransitionsUpdate = nullptr;
+bool g_transitionsHooked = false;
+
+// If any required hook cannot be installed (e.g. another mod already patched
+// the same function), active mode is disabled so the game stays vanilla
+// instead of running half-modded.
+bool g_hooksFailed = false;
+bool g_hooksFailedLogged = false;
+bool g_lowRateHintLogged = false;
+
+// Drawable::calcPhysicsXform cache: per-drawable PhysicsXformInfo (4 floats).
+using CalcPhysFn = unsigned char(__fastcall*)(void* self, void* edx, void* info);
+CalcPhysFn g_origCalcPhysicsXform = nullptr;
+bool g_calcPhysicsHooked = false;
+
+struct PhysCacheEntry
+{
+	void* drawable;
+	float totals[4];
+	bool valid;
+};
+constexpr int kPhysSlots = 2048;
+PhysCacheEntry g_physCache[kPhysSlots];
 int g_lastLoadScreen = -1;
 int g_lastFpsLimit = -1;
 
@@ -158,6 +194,13 @@ double qpcToMs(const LARGE_INTEGER& t)
 	return (double)t.QuadPart * 1000.0 / (double)g_qpcFreq.QuadPart;
 }
 
+void logHookFailure(const char* name, void* target, MH_STATUS st)
+{
+	const unsigned char* b = (const unsigned char*)target;
+	logLine("hook %s: failed, MH status %d, target=0x%08x bytes=%02x %02x %02x %02x %02x %02x",
+		name, (int)st, (uintptr_t)target, b[0], b[1], b[2], b[3], b[4], b[5]);
+}
+
 void reportLoop()
 {
 	DWORD now = GetTickCount();
@@ -170,8 +213,27 @@ void reportLoop()
 	if (elapsed < 2000)
 		return;
 
+	const double updatesPerSec = g_engineCalls * 1000.0 / elapsed;
+	if (g_activeState == 1 && g_measuredRate > 0.0)
+	{
+		if (g_measuredRate < (double)g_opt.targetFps * 0.75)
+		{
+			if (!g_lowRateHintLogged)
+			{
+				g_lowRateHintLogged = true;
+				logLine("note: update rate %.1f/s is below TargetFps=%d; another limiter is active "
+					"(e.g. GenTool FPS Limit in its Insert menu, or vsync)",
+					updatesPerSec, g_opt.targetFps);
+			}
+		}
+		else
+		{
+			g_lowRateHintLogged = false;
+		}
+	}
+
 	logLine("loop: %.1f updates/s, %.1f logic ticks/s, %.1f draws/s, active=%d, animMs=%.0f, paused=%d, interp=%d/%d, rate=%.1f",
-		g_engineCalls * 1000.0 / elapsed,
+		updatesPerSec,
 		g_logicTicks * 1000.0 / elapsed, g_syncCalls * 1000.0 / elapsed,
 		g_activeState, g_animTimeMs, g_dbgPaused,
 		interp::trackedCount(), interp::blendedLastFrame(), g_measuredRate);
@@ -373,16 +435,120 @@ bool waterFlushWillAdvance()
 	return *(float*)((char*)obj + cfg::kWaterTransparencyDepthOffset) != 0.0f;
 }
 
-// W3DView::updateCameraMovements(): scripted camera movements count frames
-// (rotate/pitch/zoom) or add TheW3DFrameLengthInMsec (waypoint paths), assuming
-// one call per 30 Hz logic frame. Run it once per tick so their timing matches
-// vanilla regardless of render FPS. Interactive inputs (scrollBy, setAngle,
-// setPitch, zoom) call setCameraTransform() immediately and stay smooth.
-unsigned char __fastcall HookViewCameraUpdate(void* self, void* edx)
+// W3DView::updateCameraMovements() note: W3DView::update also draws all
+// drawables, so the view update cannot be throttled. TheW3DFrameLengthInMsec
+// is fed the real frame delta while active (waypoint paths advance in real
+// time); frame-counted rotate/pitch/zoom commands started during loading
+// (33 ms units) are rescaled on activation by rescaleViewCameraAnimations().
+
+// GameWindowTransitionsHandler::update(): UI transition groups advance
+// m_currentFrame++ per call (menu/button/window transitions, assumed 30 Hz).
+void __fastcall HookTransitionsUpdate(void* self, void* edx)
 {
 	if (g_activeState == 1 && !g_tickThisUpdate)
+		return;
+	g_origTransitionsUpdate(self, edx);
+}
+
+void physCacheReset()
+{
+	memset(g_physCache, 0, sizeof(g_physCache));
+}
+
+PhysCacheEntry* physFind(void* drawable, bool create)
+{
+	uint32_t idx = (uint32_t)(((uintptr_t)drawable >> 4) * 2654435761u) & (kPhysSlots - 1);
+	for (int i = 0; i < kPhysSlots; i++)
+	{
+		PhysCacheEntry& e = g_physCache[idx];
+		if (e.drawable == drawable)
+			return &e;
+		if (e.drawable == nullptr)
+		{
+			if (!create)
+				return nullptr;
+			memset(&e, 0, sizeof(e));
+			e.drawable = drawable;
+			return &e;
+		}
+		idx = (idx + 1) & (kPhysSlots - 1);
+	}
+	return nullptr;
+}
+
+// Drawable::calcPhysicsXform(PhysicsXformInfo&): client-only spring/damper
+// simulation for vehicle body wobble (wheels, treads, hover, thrust). It is
+// called from Drawable::draw once per rendered frame and integrates its state
+// per call, so at 240 FPS the wobble runs 8x too fast. Run it once per logic
+// tick and reuse the cached result on intermediate frames.
+unsigned char __fastcall HookCalcPhysicsXform(void* self, void* edx, void* info)
+{
+	if (g_activeState == 1 && !g_tickThisUpdate)
+	{
+		PhysCacheEntry* e = physFind(self, false);
+		if (e && e->valid)
+		{
+			memcpy(info, e->totals, sizeof(e->totals));
+			return 1;
+		}
 		return 0;
-	return g_origViewCameraUpdate(self, edx);
+	}
+
+	const unsigned char r = g_origCalcPhysicsXform(self, edx, info);
+	if (g_activeState == 1)
+	{
+		PhysCacheEntry* e = physFind(self, true);
+		if (e)
+		{
+			if (r)
+			{
+				memcpy(e->totals, info, sizeof(e->totals));
+				e->valid = true;
+			}
+			else
+			{
+				e->valid = false;
+			}
+		}
+	}
+	return r;
+}
+
+// Rescales in-progress frame-counted scripted camera animations (rotate,
+// pitch, zoom) when the frame length changes between 33 ms (loading, 30 Hz
+// calls) and the real frame delta (active). Offsets found in the
+// *CameraOneFrame disassemblies (0x770FC0 / 0x771440 / 0x7714E0).
+void rescaleViewCameraAnimations(double scale)
+{
+	if (!(scale > 0.0) || scale == 1.0)
+		return;
+	void* display = readGlobal(cfg::kTheDisplay);
+	if (!display || !isReadable((char*)display + 0x1C, 4))
+		return;
+	void* view = *(void**)((char*)display + 0x18); // Display::m_viewList
+	if (!view || !isReadable(view, 0x138))
+		return;
+	char* v = (char*)view;
+
+	// m_zcInfo (zoom): curFrame +0x118, numFrames +0x114, active +0x134
+	if (v[0x134])
+	{
+		*(int*)(v + 0x118) = (int)(*(int*)(v + 0x118) * scale);
+		*(int*)(v + 0x114) = (int)(*(int*)(v + 0x114) * scale);
+	}
+	// m_pcInfo (pitch): curFrame +0xF0, numFrames +0xEC, active +0x110
+	if (v[0x110])
+	{
+		*(int*)(v + 0xF0) = (int)(*(int*)(v + 0xF0) * scale);
+		*(int*)(v + 0xEC) = (int)(*(int*)(v + 0xEC) * scale);
+	}
+	// m_rcInfo (rotate): curFrame +0xBC, numFrames +0xB8, hold +0xC8, active +0xE8
+	if (v[0xE8])
+	{
+		*(int*)(v + 0xBC) = (int)(*(int*)(v + 0xBC) * scale);
+		*(int*)(v + 0xB8) = (int)(*(int*)(v + 0xB8) * scale);
+		*(int*)(v + 0xC8) = (int)(*(int*)(v + 0xC8) * scale);
+	}
 }
 
 // WaterTracksRenderSystem::flush(RenderInfoClass&): renders shore wave tracks.
@@ -451,29 +617,25 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 
 	// Active in game and in the shell menu, never during loading screens or
 	// in multiplayer.
-	const bool active = (network == nullptr && !loading && g_opt.decoupleLogic);
+	const bool active = (!g_hooksFailed) && network == nullptr && !loading && g_opt.decoupleLogic;
 	const int activeNow = active ? 1 : 0;
 	if (activeNow != g_activeState)
 	{
 		logLine("active=%d (gameMode=%d loading=%d network=%s)", activeNow, gameMode,
 			loading ? 1 : 0, network ? "yes" : "no");
-		if (activeNow == 1)
-		{
-			saveScrollValues(gd);
-			g_measuredRate = (double)g_opt.targetFps;
-			g_rateCount = 0;
-			g_rateWindowStart = 0;
-		}
-		else
-		{
-			restoreScrollValues(gd);
-		}
+		const int prevState = g_activeState;
+		const double activeFrameMs = 1000.0 / (double)g_opt.targetFps;
+		if (activeNow == 1 && prevState == 0)
+			rescaleViewCameraAnimations(33.0 / activeFrameMs);
+		else if (activeNow == 0 && prevState == 1)
+			rescaleViewCameraAnimations(activeFrameMs / 33.0);
 		g_activeState = activeNow;
 		g_clockValid = false;
 		g_accumSec = 0.0;
 		g_tickThisUpdate = true;
 		g_paceValid = false;
 		g_waveClockValid = false;
+		physCacheReset();
 		interp::reset();
 	}
 
@@ -532,11 +694,15 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 				g_accumSec = step; // avoid spiral after a hitch
 		}
 
-		// Keep the vanilla 33 ms frame length: scripted camera setup/movement
-		// counts frames assuming it (see HookViewCameraUpdate).
-		g_lastFrameLenMs = cfg::kVanillaFrameLengthMs;
+		// Feed the real frame delta: waypoint camera paths add
+		// TheW3DFrameLengthInMsec per call and camera commands started while
+		// active compute numFrames = ms / frameLength.
+		double lenMs = dtMs;
+		if (lenMs < 1.0) lenMs = 1.0;
+		if (lenMs > cfg::kVanillaFrameLengthMs) lenMs = cfg::kVanillaFrameLengthMs;
+		g_lastFrameLenMs = (int)lenMs;
 		if (isReadable((void*)(g_base + cfg::kFrameLengthInMsec), 4))
-			*(int*)(g_base + cfg::kFrameLengthInMsec) = cfg::kVanillaFrameLengthMs;
+			*(int*)(g_base + cfg::kFrameLengthInMsec) = g_lastFrameLenMs;
 
 		updateScrollScale(gd);
 	}
@@ -549,94 +715,10 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 		}
 	}
 
-	if (network == nullptr)
+	if (g_hooksFailed && !g_hooksFailedLogged)
 	{
-		if (!g_displayHooked)
-		{
-			if (void* display = readGlobal(cfg::kTheDisplay))
-			{
-				if (isReadable(display, sizeof(void*)))
-				{
-					void** vt = *(void***)display;
-					if (vt && isReadable(vt, 0x24))
-					{
-						logLine("Display::update @ 0x%08x  Display::draw @ 0x%08x",
-							(uintptr_t)vt[4], (uintptr_t)vt[5]);
-
-						void* drawTarget = vt[5];
-						if (!g_opt.unlockDraw)
-						{
-							logLine("hook: UnlockDraw disabled by config");
-							g_displayHooked = true;
-						}
-						else if (MH_CreateHook(drawTarget, (LPVOID)&HookDraw,
-								(LPVOID*)&g_origDraw) == MH_OK && MH_EnableHook(drawTarget) == MH_OK)
-						{
-							g_displayHooked = true;
-							logLine("hook Display::draw @ 0x%08x", (uintptr_t)drawTarget);
-						}
-						else
-						{
-							logLine("hook Display::draw: failed");
-						}
-					}
-				}
-			}
-		}
-
-		if (!g_logicHooked)
-		{
-			if (void* logicPtr = readGlobal(cfg::kTheGameLogic))
-			{
-				if (isReadable(logicPtr, sizeof(void*)))
-				{
-					void** vt = *(void***)logicPtr;
-					if (vt && isReadable(vt, 0x20))
-					{
-						void* target = vt[4];
-						if (MH_CreateHook(target, (LPVOID)&HookLogicUpdate,
-								(LPVOID*)&g_origLogicUpdate) == MH_OK &&
-							MH_EnableHook(target) == MH_OK)
-						{
-							g_logicHooked = true;
-							logLine("hook GameLogic::update @ 0x%08x", (uintptr_t)target);
-						}
-						else
-						{
-							logLine("hook GameLogic::update: MH_CreateHook failed");
-						}
-					}
-				}
-			}
-		}
-
-		if (!g_terrainVisualHooked)
-		{
-			if (void* tv = readGlobal(cfg::kTheTerrainVisual))
-			{
-				// TerrainVisual uses multiple inheritance: the SubsystemInterface
-				// vtable (with UPDATE at slot 4) is at [object+4], not [object].
-				if (isReadable(tv, 8))
-				{
-					void** vt = *(void***)((char*)tv + 4);
-					if (vt && isReadable(vt, 0x20))
-					{
-						void* target = vt[4];
-						if (MH_CreateHook(target, (LPVOID)&HookTerrainVisualUpdate,
-								(LPVOID*)&g_origTerrainVisualUpdate) == MH_OK &&
-							MH_EnableHook(target) == MH_OK)
-						{
-							g_terrainVisualHooked = true;
-							logLine("hook TerrainVisual::update @ 0x%08x", (uintptr_t)target);
-						}
-						else
-						{
-							logLine("hook TerrainVisual::update: failed");
-						}
-					}
-				}
-			}
-		}
+		g_hooksFailedLogged = true;
+		logLine("required hooks failed; high-FPS mode disabled (vanilla behavior kept)");
 	}
 
 	g_origEngineUpdate(self, edx);
@@ -670,6 +752,36 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 
 } // namespace
 
+namespace {
+
+// Installs one hook located by binary signature. Essential hooks disable
+// active mode if they fail; optional ones only log.
+bool installSigHook(const char* name, const char* sig, LPVOID detour, LPVOID* orig, bool essential)
+{
+	uintptr_t target = scanPattern(g_base, g_imageSize, sig);
+	if (!target)
+	{
+		logLine("hook %s: signature not found", name);
+		if (essential)
+			g_hooksFailed = true;
+		return false;
+	}
+	MH_STATUS st = MH_CreateHook((LPVOID)target, detour, orig);
+	if (st == MH_OK)
+		st = MH_EnableHook((LPVOID)target);
+	if (st != MH_OK)
+	{
+		logHookFailure(name, (void*)target, st);
+		if (essential)
+			g_hooksFailed = true;
+		return false;
+	}
+	logLine("hook %s @ 0x%08x", name, target);
+	return true;
+}
+
+} // namespace
+
 bool installHooks()
 {
 	HMODULE mod = GetModuleHandleA(nullptr);
@@ -684,92 +796,54 @@ bool installHooks()
 	const IMAGE_NT_HEADERS32* nt = (const IMAGE_NT_HEADERS32*)(g_base + dos->e_lfanew);
 	g_imageSize = nt->OptionalHeader.SizeOfImage;
 
-	uintptr_t target = scanPattern(g_base, g_imageSize, kEngineUpdateSig);
-	if (!target)
-	{
-		logLine("hook: GameEngine::update signature not found (different exe version?)");
-		return false;
-	}
-	logLine("hook: GameEngine::update @ 0x%08x (base 0x%08x)", target, g_base);
+	QueryPerformanceFrequency(&g_qpcFreq);
+	loadOptions();
+	logLine("config: TargetFps=%d LogicHz=%d DecoupleLogic=%d AnimationClock=%d UnlockDraw=%d",
+		g_opt.targetFps, g_opt.logicHz, g_opt.decoupleLogic ? 1 : 0,
+		g_opt.animationClock ? 1 : 0, g_opt.unlockDraw ? 1 : 0);
 
 	if (MH_Initialize() != MH_OK)
 	{
 		logLine("hook: MH_Initialize failed");
 		return false;
 	}
-	if (MH_CreateHook((LPVOID)target, (LPVOID)&HookEngineUpdate,
-			(LPVOID*)&g_origEngineUpdate) != MH_OK)
+
+	// Essential hooks are installed by signature at DLL load time, before
+	// other mods (e.g. GenTool via d3d8.dll) initialize and touch game code.
+	if (!installSigHook("GameEngine::update", kEngineUpdateSig,
+			(LPVOID)&HookEngineUpdate, (LPVOID*)&g_origEngineUpdate, true))
 	{
-		logLine("hook: MH_CreateHook failed");
+		logLine("hook: essential anchor not found (different exe version?)");
 		return false;
 	}
-	if (MH_EnableHook((LPVOID)target) != MH_OK)
+	installSigHook("GameLogic::update", kGameLogicUpdateSig,
+		(LPVOID)&HookLogicUpdate, (LPVOID*)&g_origLogicUpdate, true);
+	installSigHook("TerrainVisual::update", kTerrainVisualUpdateSig,
+		(LPVOID)&HookTerrainVisualUpdate, (LPVOID*)&g_origTerrainVisualUpdate, true);
+	if (g_opt.unlockDraw)
+		installSigHook("Display::draw", kDisplayDrawSig,
+			(LPVOID)&HookDraw, (LPVOID*)&g_origDraw, true);
+
+	// Optional hooks: a failure only leaves that subsystem vanilla.
+	if (g_opt.animationClock)
 	{
-		logLine("hook: MH_EnableHook failed");
-		return false;
+		installSigHook("WW3D::Sync", kWw3dSyncSig,
+			(LPVOID)&HookSync, (LPVOID*)&g_origSync, false);
 	}
-
-	QueryPerformanceFrequency(&g_qpcFreq);
-
-	loadOptions();
-	logLine("config: TargetFps=%d LogicHz=%d DecoupleLogic=%d AnimationClock=%d UnlockDraw=%d",
-		g_opt.targetFps, g_opt.logicHz, g_opt.decoupleLogic ? 1 : 0,
-		g_opt.animationClock ? 1 : 0, g_opt.unlockDraw ? 1 : 0);
-
-	if (!g_opt.animationClock)
+	else
 	{
 		logLine("hook: animation clock disabled by config");
 	}
-	else
-	{
-		uintptr_t syncTarget = scanPattern(g_base, g_imageSize, kWw3dSyncSig);
-		if (!syncTarget)
-		{
-			logLine("hook: WW3D::Sync signature not found; animations untouched");
-		}
-		else if (MH_CreateHook((LPVOID)syncTarget, (LPVOID)&HookSync,
-				(LPVOID*)&g_origSync) == MH_OK && MH_EnableHook((LPVOID)syncTarget) == MH_OK)
-		{
-			logLine("hook: WW3D::Sync @ 0x%08x", syncTarget);
-		}
-		else
-		{
-			logLine("hook: could not hook WW3D::Sync");
-		}
-	}
+	installSigHook("WaterTracksRenderSystem::flush", kWaterTracksFlushSig,
+		(LPVOID)&HookWaterFlush, (LPVOID*)&g_origWaterFlush, false);
+	installSigHook("GameWindowTransitionsHandler::update", kTransitionsUpdateSig,
+		(LPVOID)&HookTransitionsUpdate, (LPVOID*)&g_origTransitionsUpdate, false);
+	installSigHook("Drawable::calcPhysicsXform", kCalcPhysicsXformSig,
+		(LPVOID)&HookCalcPhysicsXform, (LPVOID*)&g_origCalcPhysicsXform, false);
 
-	uintptr_t waterFlushTarget = scanPattern(g_base, g_imageSize, kWaterTracksFlushSig);
-	if (!waterFlushTarget)
-	{
-		logLine("hook: WaterTracksRenderSystem::flush signature not found; shore waves untouched");
-	}
-	else if (MH_CreateHook((LPVOID)waterFlushTarget, (LPVOID)&HookWaterFlush,
-			(LPVOID*)&g_origWaterFlush) == MH_OK && MH_EnableHook((LPVOID)waterFlushTarget) == MH_OK)
-	{
-		g_waterFlushHooked = true;
-		logLine("hook: WaterTracksRenderSystem::flush @ 0x%08x", waterFlushTarget);
-	}
+	if (g_hooksFailed)
+		logLine("required hooks failed; high-FPS mode disabled (vanilla behavior kept)");
 	else
-	{
-		logLine("hook: could not hook WaterTracksRenderSystem::flush");
-	}
-
-	uintptr_t viewCamTarget = scanPattern(g_base, g_imageSize, kViewCameraUpdateSig);
-	if (!viewCamTarget)
-	{
-		logLine("hook: W3DView::updateCameraMovements signature not found; scripted cameras untouched");
-	}
-	else if (MH_CreateHook((LPVOID)viewCamTarget, (LPVOID)&HookViewCameraUpdate,
-			(LPVOID*)&g_origViewCameraUpdate) == MH_OK && MH_EnableHook((LPVOID)viewCamTarget) == MH_OK)
-	{
-		g_viewCameraHooked = true;
-		logLine("hook: W3DView::updateCameraMovements @ 0x%08x", viewCamTarget);
-	}
-	else
-	{
-		logLine("hook: could not hook W3DView::updateCameraMovements");
-	}
-
-	logLine("hook: installed");
-	return true;
+		logLine("hook: installed");
+	return !g_hooksFailed;
 }

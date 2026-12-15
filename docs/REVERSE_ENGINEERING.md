@@ -92,6 +92,9 @@ Tools in `scripts/` (Python + capstone, `pe.py` for VA/offset mapping):
 | `GlobalData` float fields | The GlobalData INI parse table in `.rdata` holds `{name ptr, parse fn, userData, offsetof}`. Searching the string `HorizontalScrollSpeedFactor` (VA `0x9D2100`, table entry at `0x945270`) gave `m_horizontalScrollSpeedFactor=+0x7D8`, `m_verticalScrollSpeedFactor=+0x7DC`, `m_scrollAmountCutoff=+0x7E0`; `m_useFpsLimit=+0x14` and `m_loadScreenRender=+0x81D` from code; `m_showSoftWaterEdge=+0x74` from `WaterTracksRenderSystem::flush`. |
 | `WaterTracksRenderSystem::flush` | The `.wak` string is referenced by `saveTracks`/`loadTracks`; the whole `WaterTracks*` code sits around `0x7A0C50-0x7A19A0`. `flush` starts at `0x7A1120` and is matched by the signature in the code. |
 | `TheWaterTransparency` | `0xA3CFE8` is an `OVERRIDE<WaterTransparencySetting>`: code follows `[obj+4]` chain (helper `0x422340`) and reads `m_transparentWaterDepth` at `+0xC`. |
+| `GameWindowTransitionsHandler::update` | String `Data\INI\WindowTransitions.ini` xref → `load` at `0x515340`; the next function `0x5153C0` is `update` (checks `m_drawGroup`/`m_currentGroup` at `+0xC/+0x14`). |
+| `Drawable::calcPhysicsXform` | GlobalData INI table entry `ShowClientPhysics` = `+0x714`; code reading `[GlobalData+0x714]` at `0x470920` is `Drawable::applyPhysicsXform`; it calls `0x470B60` (`calcPhysicsXform`), which switches on locomotor appearance and runs the spring/damper functions. |
+| `Display::draw` / `GameLogic::update` / `TerrainVisual::update` signatures | Taken from their prologues so they can be hooked at DLL load time (see GenTool trap below). |
 
 Useful scripts:
 
@@ -111,13 +114,20 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
    `GameLogic::update` on those iterations.
 2. **The client runs every rendered frame.** `GameClient::update` runs at
    render rate so mouse updates, the building placement ghost, camera drag and
-   UI message handling are smooth. It also appends one `MSG_FRAME_TICK` per
-   call; see scroll compensation below.
+   UI handling are smooth. It also appends one `MSG_FRAME_TICK` per call; see
+   scroll compensation below.
+3. **All hooks are installed at DLL load time by binary signature**, before
+   other mods (GenTool's `d3d8.dll`) initialize. If an essential hook
+   (`GameEngine::update`, `GameLogic::update`, `Display::draw`,
+   `TerrainVisual::update`) fails, the mod logs it and stays inactive (vanilla
+   behavior) instead of running half-modded.
 3. **Render pacing.** The engine limiter computes `limit = (DWORD)(1000/fps - 1)`
    milliseconds (integer ms, with `timeGetTime` resolution), so `TargetFps=240`
    gave ~328 FPS (3 ms period). In active mode `m_maxFPS` (`GameEngine+0x8`) is
    set to 1000 (limiter disabled) and pacing is done with
-   `QueryPerformanceCounter` at the end of `HookEngineUpdate`.
+   `QueryPerformanceCounter` at the end of `HookEngineUpdate`. If another
+   limiter is active (e.g. GenTool's FPS Limit) the measured rate stays below
+   the target and a one-shot note is logged.
 4. **Draw limiter bypassed.** In `HookDraw` (`W3DDisplay::draw`) the
    `m_useFpsLimit` byte is cleared for the duration of the call and the
    `lastFrame` static (`0xA1AD3C`) is set to `0xFFFFFFFF` so `freezeTime` is
@@ -149,18 +159,41 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
   `freezeTime=true`; the `do/while` loop around the draw then spins until the
   camera stops moving, blocking the logic update. Resetting `lastFrame` before
   drawing avoids it.
-- **`TheW3DFrameLengthInMsec` is a trap for scripted cameras.**
-  `W3DView` camera commands compute `numFrames = milliseconds /
-  TheW3DFrameLengthInMsec` when the command starts, and rotate/pitch/zoom
-  advance `curFrame++` per update call; waypoint paths add
-  `TheW3DFrameLengthInMsec` per call. Feeding the real frame delta (4 ms at
-  240 FPS) makes commands created during loading (where frameLength was 33)
-  play 8x too fast, and makes timing depend on the frame rate. Fix: keep
-  `TheW3DFrameLengthInMsec = 33` and call `W3DView::updateCameraMovements`
-  once per logic tick. Interactive controls (`scrollBy`, `setAngle`,
-  `setPitch`, `zoom`) call `setCameraTransform()` immediately and remain
-  smooth. Do **not** throttle `Display::updateViews`/`W3DView::update`: it
-  also draws all drawables.
+- **`TheW3DFrameLengthInMsec` and scripted cameras.** `W3DView` camera
+  commands compute `numFrames = milliseconds / TheW3DFrameLengthInMsec` when
+  the command starts; rotate/pitch/zoom advance `curFrame++` per update call
+  and waypoint paths add `TheW3DFrameLengthInMsec` per call.
+  - First attempt (throttle `updateCameraMovements` to 30 Hz with a constant
+    33 ms frame length) kept the right speed but made the intro/menu camera
+    step at 30 Hz.
+  - Final fix: `W3DView::updateCameraMovements` runs every frame and
+    `TheW3DFrameLengthInMsec` receives the real frame delta while active. Any
+    frame-counted movement already running when active mode starts (started
+    during loading with 33 ms units) is rescaled on activation
+    (`rescaleViewCameraAnimations(33 / frameMs)`): multiply `curFrame` and
+    `numFrames` (and `numHoldFrames` for rotate) by the ratio. W3DView offsets:
+    zoom `curFrame+0x118 numFrames+0x114 active+0x134`, pitch
+    `+0xF0/+0xEC/+0x110`, rotate `+0xBC/+0xB8/+0xC8 active+0xE8`; view pointer
+    from `Display::m_viewList` (`Display+0x18`).
+  - Do **not** throttle `Display::updateViews`/`W3DView::update`: it also draws
+    all drawables (`W3DView::update` ends with `iterateDrawablesInRegion(...,
+    drawDrawable, this)`).
+- **UI transitions are frame-counted.** `TransitionGroup::update()` does
+  `m_currentFrame++` per call and drives menu/window transition windows
+  (assumed 30 Hz). It is called from `GameWindowTransitionsHandler::update()`
+  via `GameWindowManager::update()` → `TheWindowManager->UPDATE()` every
+  client frame, so menu transitions ran 8x fast. Fix: run
+  `GameWindowTransitionsHandler::update` only on logic ticks. (`Shell::update`
+  already self-throttles its windows/animations to 30 Hz with `timeGetTime`;
+  window slide/fade animations are time-based.)
+- **Client-only vehicle physics are per draw.** `Drawable::draw` calls
+  `applyPhysicsXform` → `calcPhysicsXform`, which integrates spring/damper
+  wobble for wheels/treads/hover/thrust and adds random bounce kicks *per
+  call*. At 240 Hz the wobble runs 8x faster (radar van / vehicles shaking).
+  Fix: `HookCalcPhysicsXform` calls the original only on logic ticks and caches
+  the resulting `PhysicsXformInfo` (4 floats: pitch, roll, yaw, z) per drawable
+  in a small hash table; intermediate frames get the cached values (or zero
+  when no cache yet). `CalcPhysicsXform` returns Bool (AL only).
 - **`MSG_FRAME_TICK` drives camera scrolling.** `LookAtXlat` applies one scroll
   offset per `MSG_FRAME_TICK`, computed from global scroll speed factors. With
   the client running at render rate there are `rate` messages per second; the
@@ -210,16 +243,45 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
   false) makes `LookAtXlat` append a `MSG_SET_REPLAY_CAMERA` on every
   `MSG_FRAME_TICK`; at high update rates that means extra replay camera
   entries if the user enabled that option.
+- **Other per-draw client effects (not fixed):**
+  - `W3DModelDraw::handleClientRecoil()` advances weapon recoil
+    (`m_shift += recoilRate`, damping, settle) once per draw and assumes it is
+    called every frame; at 240 Hz recoil runs 8x faster.
+  - `W3DModelDraw::handleClientTurretPositioning()` reads the turret angle from
+    logic (30 Hz) and is fine.
+- **GenTool coexistence.** GenTool v8.9 ships a `d3d8.dll` proxy (3.8 MB) in
+  the game folder:
+  - When hooks were installed lazily on the first engine update,
+    `MH_CreateHook`/`MH_EnableHook` failed with `MH_ERROR_MEMORY_PROTECT` (10)
+    for `Display::draw`, `GameLogic::update` and `TerrainVisual::update`, and
+    the game ended up half-modded (black screen, sound only) because active
+    mode was entered without the logic throttle. Fixed by (a) installing every
+    hook at DLL load time by signature (works alongside GenTool), and (b)
+    disabling active mode whenever an essential hook fails; failures are
+    logged once with the MH status and target bytes.
+  - GenTool has its own FPS limiter (default mode caps at ~30 FPS). With both
+    mods the game runs safely at ~30 FPS; setting GenTool's FPS Limit higher /
+    off in its in-game menu (Insert) is required for the 240 FPS mode to take
+    effect. The mod logs a note when the measured rate stays below ~75% of
+    `TargetFps` ("another limiter is active").
+  - GenTool's `d3d8.dll` is a different DLL from our `dinput8.dll`; both load
+    independently (d3d8 is loaded by WW3D when the device is created).
 
 ## 6. Verification notes
 
 - `zh-60fps.log` (next to the exe) prints every 2 s:
   `loop: updates/s, logic ticks/s, draws/s, active, animMs, paused, interp=tracked/blended, rate`.
-  Expected active values: ~240 updates/s, 30.0 logic ticks/s, same draws/s,
-  `animMs` advancing in real time, `interp` hundreds tracked / dozens blended
-  in the shell map.
-- The game can be launched with `-win -nologo` to skip the intro movies in
-  test runs; the shell map still takes ~25-30 s to load.
+  Expected active values without another limiter: ~230-240 updates/s (the
+  shell map with ~445 objects can dip to ~190 at 4K), 30.0 logic ticks/s, same
+  draws/s, `animMs` advancing in real time, `interp` hundreds tracked / dozens
+  to ~120 blended in the shell map.
+- The release build has no `-nologo`; the intro movies play for roughly two
+  minutes before the shell map loads (loading happens synchronously and shows
+  up as a multi-second hitch in the log). Plan test runs accordingly.
+- With GenTool's `d3d8.dll` present and its default FPS limit, the log shows
+  `~30 updates/s, 30.0 logic ticks/s` and a one-shot `note: update rate ... is
+  below TargetFps=240; another limiter is active` line; all hooks still report
+  installed and the game stays responsive.
 - `scripts/test.ps1` runs a 32-bit host that loads `bin/dinput8.dll` outside
   the game; the signature scan fails and the DLL logs it and leaves the process
   untouched (safe degradation check).
