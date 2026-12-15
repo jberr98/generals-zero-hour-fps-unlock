@@ -780,6 +780,16 @@ vanilla and GenTool coexistence remains the only GenTool goal.
   infantry's feet (desktop screenshots) instead of sliding between units;
   vanilla smoke tests after the change remained 60 FPS / 30 ticks. All
   ShockWave mapping files were restored afterwards.
+- `v0.1.10-beta` hot-path cleanup (no behavior change): `interp::processObject`
+  no longer calls `VirtualQuery` per drawable (`readable` for the transform and
+  DrawableID); `HookAdjustTransform` reads the drawable/object pointers
+  directly and skips the construction cache when `m_constructionPercent < 0`
+  (CONSTRUCTION_COMPLETE = -1.0f for every normal/finished object; only
+  objects actually under construction 0..100 use the cache);
+  `readGlobal`/fixed-global frame writes in HookDraw/HookEngineUpdate/
+  HookViewUpdate no longer call `VirtualQuery`. Vanilla in-game smoke test with
+  the user's INI (`TargetFps=240`, `MaxCameraHeight=450`): 239.5-240 updates/s,
+  30.0 logic ticks/s, no errors.
 
 ## 7. Porting recipe to another SAGE game
 

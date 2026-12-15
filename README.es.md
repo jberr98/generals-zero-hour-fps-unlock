@@ -2,7 +2,7 @@
 
 **Idiomas:** [English](README.md) (principal) | **Español** | [Português (Brasil)](README.pt-BR.md)
 
-> **Versión beta (v0.1.9-beta).** Este proyecto fue desarrollado con ayuda de
+> **Versión beta (v0.1.10-beta).** Este proyecto fue desarrollado con ayuda de
 > inteligencia artificial. Se entrega "tal cual", sin garantía de ningún tipo,
 > y lo usas bajo tu propio riesgo. Haz una copia de seguridad de tus partidas
 > antes de probarlo. Consulta [DISCLAIMER.md](DISCLAIMER.md).

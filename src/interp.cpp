@@ -206,9 +206,9 @@ void blendMatrix(const float* a, const float* b, float t, float* out)
 
 void processObject(void* obj, void* draw, double nowMs, double tickMs, double stepMs)
 {
+	// Hot path: obj/draw come from the live GameClient drawable list (single-
+	// threaded between updates); avoid per-drawable VirtualQuery calls.
 	float* mat = (float*)((char*)obj + kThingTransformOff);
-	if (!readable(mat, 48))
-		return;
 
 	bool inserted = false;
 	Entry* e = findOrInsert(obj, inserted);
@@ -217,7 +217,7 @@ void processObject(void* obj, void* draw, double nowMs, double tickMs, double st
 	if (!inserted && e->seenGen == g_gen)
 		return; // same object seen twice in one frame
 	uint32_t drawableId = 0;
-	if (draw && readable((char*)draw + kDrawableIdOff, 4))
+	if (draw)
 		drawableId = *(const uint32_t*)((char*)draw + kDrawableIdOff);
 	// A cached slot whose Object/Drawable address was recycled or that was not
 	// seen in the immediately preceding frame is a new/stale object (e.g.

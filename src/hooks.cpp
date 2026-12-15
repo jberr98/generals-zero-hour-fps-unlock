@@ -692,10 +692,9 @@ bool isReadable(const void* p, size_t n)
 
 void* readGlobal(uintptr_t rva)
 {
-	const uintptr_t addr = g_base + rva;
-	if (!isReadable((const void*)addr, sizeof(void*)))
-		return nullptr;
-	return *(void**)addr;
+	// The Game.dat image (including its global slots) is mapped for the whole
+	// process lifetime; callers validate the returned pointer as needed.
+	return *(void**)(g_base + rva);
 }
 
 double qpcToMs(const LARGE_INTEGER& t)
@@ -997,18 +996,20 @@ void __fastcall HookAdjustTransform(void* self, void* edx, void* mtx)
 	void* obj = nullptr;
 	float livePct = 0.0f;
 	bool patched = false;
-	if (g_activeState == 1 && self && isReadable((char*)self + cfg::kModelDrawDrawableOffset, 4))
+	if (g_activeState == 1 && self)
 	{
 		void* drawable = *(void**)((char*)self + cfg::kModelDrawDrawableOffset);
-		if (drawable && isReadable((char*)drawable + 0x88, 4))
+		if (drawable)
 		{
 			obj = *(void**)((char*)drawable + 0x88);
-			if (obj && isReadable((char*)obj + cfg::kObjectConstructionPercentOffset, 4))
+			if (obj)
 				livePct = *(float*)((char*)obj + cfg::kObjectConstructionPercentOffset);
 		}
 	}
 
-	if (obj && livePct == livePct)
+	// Normal/finished objects use CONSTRUCTION_COMPLETE = -1.0f; only objects
+	// actually under construction (0..100) need the interpolation cache.
+	if (obj && livePct >= 0.0f && livePct == livePct)
 	{
 		BuildCacheEntry* e = buildFind(obj, true);
 		if (e)
@@ -1602,7 +1603,7 @@ void __fastcall HookViewUpdate(void* self, void* edx)
 {
 	if (self)
 		applyCameraToView(self);
-	if (g_activeState != 1 || !self || !isReadable((char*)self + kViewShakeCosOffset, 12))
+	if (g_activeState != 1 || !self)
 	{
 		g_shakePrevValid = false;
 		g_origViewUpdate(self, edx);
@@ -1726,7 +1727,7 @@ void __fastcall HookDraw(void* self, void* edx)
 		gd[cfg::kUseFpsLimitOffset] = 0;
 	}
 
-	if (readGlobal(cfg::kTheNetwork) == nullptr && isReadable((void*)(g_base + cfg::kLastFrame), 4))
+	if (readGlobal(cfg::kTheNetwork) == nullptr)
 		*(unsigned int*)(g_base + cfg::kLastFrame) = 0xFFFFFFFF;
 
 	LARGE_INTEGER now;
@@ -2375,7 +2376,7 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 
 	void* logic = readGlobal(cfg::kTheGameLogic);
 	int gameMode = -1;
-	if (logic && isReadable((char*)logic + cfg::kGameModeOffset, 4))
+	if (logic)
 		gameMode = *(int*)((char*)logic + cfg::kGameModeOffset);
 
 	// Active in game and in the shell menu, never during loading screens or
@@ -2472,7 +2473,7 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 			g_useFpsLimitSaved = true;
 		}
 		int engineFps = cfg::kLogicHz;
-		if (self && isReadable((char*)self + cfg::kMaxFpsOffset, 4))
+		if (self)
 			engineFps = *(int*)((char*)self + cfg::kMaxFpsOffset);
 		if (engineFps != g_lastLoggedEngineFps)
 		{
@@ -2540,8 +2541,7 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 		if (lenMs < 1.0) lenMs = 1.0;
 		if (lenMs > cfg::kVanillaFrameLengthMs) lenMs = cfg::kVanillaFrameLengthMs;
 		g_lastFrameLenMs = (int)lenMs;
-		if (isReadable((void*)(g_base + cfg::kFrameLengthInMsec), 4))
-			*(int*)(g_base + cfg::kFrameLengthInMsec) = g_lastFrameLenMs;
+		*(int*)(g_base + cfg::kFrameLengthInMsec) = g_lastFrameLenMs;
 
 		// GlobalData may not exist yet on the very first active frame; save the
 		// vanilla scroll values as soon as it does.
@@ -2555,11 +2555,8 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 	}
 	else if (network == nullptr)
 	{
-		if (isReadable((void*)(g_base + cfg::kFrameLengthInMsec), 4))
-		{
-			g_lastFrameLenMs = cfg::kVanillaFrameLengthMs;
-			*(int*)(g_base + cfg::kFrameLengthInMsec) = cfg::kVanillaFrameLengthMs;
-		}
+		g_lastFrameLenMs = cfg::kVanillaFrameLengthMs;
+		*(int*)(g_base + cfg::kFrameLengthInMsec) = cfg::kVanillaFrameLengthMs;
 	}
 
 	if (g_hooksFailed && !g_hooksFailedLogged)
