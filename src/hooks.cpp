@@ -2037,18 +2037,24 @@ bool installHooks()
 	const IMAGE_NT_HEADERS32* nt = (const IMAGE_NT_HEADERS32*)(g_base + dos->e_lfanew);
 	g_imageSize = nt->OptionalHeader.SizeOfImage;
 
-	// Executable version detection: offsets/signatures target the Steam 2025
-	// build (SHA256 420FBA1D...83EA1). A different build logs a warning and
-	// relies on the signature scan + essential-hook fallback.
+	// Executable version detection: the Steam 2025-02-20 Game.dat and the
+	// EA App 2025-02-20 game.dat have byte-identical .text/.rdata/.data/
+	// .data1/.rsrc sections (same hook signatures and hardcoded offsets); only
+	// the PE checksum and appended debug overlay differ. A different build logs
+	// a warning and relies on the signature scan + essential-hook fallback.
 	{
 		const DWORD buildStamp = nt->FileHeader.TimeDateStamp;
 		const DWORD buildSize = nt->OptionalHeader.SizeOfImage;
 		const DWORD buildChecksum = nt->OptionalHeader.CheckSum;
-		if (buildStamp == 0x67B6D753 && buildSize == 0x690000 && buildChecksum == 0x6471B6)
-			logLine("Game.dat build: Steam 2025-02-20 (supported)");
+		if (buildStamp == 0x67B6D753 && buildSize == 0x690000 &&
+			(buildChecksum == 0x6471B6 || buildChecksum == 0x64099B))
+		{
+			logLine("Game.dat build: %s 2025-02-20 (supported)",
+				buildChecksum == 0x6471B6 ? "Steam" : "EA App");
+		}
 		else
 			logLine("warning: unrecognized Game.dat build (stamp=%08x size=%x checksum=%x); "
-				"signatures target Steam 2025-02-20", buildStamp, buildSize, buildChecksum);
+				"signatures target Steam/EA 2025-02-20", buildStamp, buildSize, buildChecksum);
 	}
 
 	QueryPerformanceFrequency(&g_qpcFreq);

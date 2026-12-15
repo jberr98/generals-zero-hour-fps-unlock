@@ -4,14 +4,19 @@ This document explains how the mod works, where every offset/conclusion came
 from, and the traps found along the way, so the same approach can be ported to
 another SAGE game (or another build of Zero Hour).
 
-Everything below was derived from the **Steam 2025 `Game.dat`** (32-bit, image
-base `0x400000`, SHA256 `420FBA1D...83EA1`) plus the public GPLv3 source of
-Zero Hour (`vendor/zh-src`, used only as reading material).
+Everything below was derived from the **Steam and EA App 2025 `Game.dat` /
+`game.dat`** executables (32-bit, image base `0x400000`, identical
+`.text/.rdata/.data/.data1/.rsrc` sections; Steam SHA256
+`420FBA1D...83EA1`, checksum `0x6471B6`; EA App SHA256 `253FEBA0...C0221`,
+checksum `0x64099B`) plus the public GPLv3 source of Zero Hour
+(`vendor/zh-src`, used only as reading material).
 
 ## 1. Target executable and injection
 
-- `Generals.exe` is only the Steam launcher (`patch.cpp`). The game is
-  `Game.dat` (6.5 MB).
+- `Generals.exe` is only the launcher/patcher. The game is `Game.dat` (Steam)
+  or `game.dat` (EA App, inside its `Command and Conquer Generals Zero Hour`
+  subfolder). The EA App `Generals.exe` + `game.dat` layout is otherwise the
+  same game data: all `.big` archives match Steam byte-for-byte.
 - `Game.dat` imports `DirectInput8Create` from `DINPUT8.dll` and
   `timeGetTime`/`timeBeginPeriod`/`timeEndPeriod` from `WINMM.dll` (and
   `mss32.dll`/`binkw32.dll` import more WinMM functions). The build is split
@@ -108,7 +113,7 @@ Tools in `scripts/` (Python + capstone, `pe.py` for VA/offset mapping):
 | `W3DModelDraw::handleClientRecoil` | Last call in `W3DModelDraw::doDrawModule` (`0x7B2E10`, call at `0x7B317C`) -> `0x7B3800`; switch on `WeaponRecoilInfo::m_state` (IDLE/RECOIL_START/RECOIL/SETTLE) at `this+0x28` vectors, reads module data `+0x58/+0x5C/+0x60` (`maxRecoil`, `recoilDamping`, `recoilSettle`). |
 | `W3DModelDraw::adjustTransformMtx` construction offset | `0x7B2CD0`: checks `m_curState->m_flags` (`+0x78`) bit 3 (`ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT`), object = `drawable+0x88`, reads `Object+0x19C` = `m_constructionPercent`, height via `GeometryInfo` at `Object+0x88` (call `0x5CFB40`), multiplies by `0.01f` (`0x943EC8`). |
 | `ParticleSystemManager` / `ParticleSystem` / `Particle` | `TheParticleSystemManager = 0xA39CCC` (vtable `0x969268`, slot `+0x10` = `update` at `0x4CEA00`, called from `W3DDisplay::draw` at `0x73E08F`). `update` early-outs unless `[this+0x94] == [TheGameLogic(0xA39B0C)+0x3C]`; `m_allParticleSystemList` sentinel pointer at `this+0x80` (node: next `+0`, value `+8`). `W3DParticleSystemManager::doParticles` at `0x778590`; `ParticleSystem+0x10` = `m_particleType` (2 = DRAWABLE), `+0x25C` = `m_systemParticlesHead`. `Particle`: pos `+0x14/+0x18/+0x1C`, angle `+0x30`, size `+0x40`, `m_systemNext` `+0x118`, alpha `+0x150`, RGB color `+0x15C/+0x160/+0x164`. |
-| Executable build check | PE header of `Game.dat`: `TimeDateStamp=0x67B6D753` (2025-02-20), `SizeOfImage=0x690000`, `CheckSum=0x6471B6`; a different build logs a warning and falls back to signature scan + essential-hook disable. |
+| Executable build check | PE header of `Game.dat`: `TimeDateStamp=0x67B6D753` (2025-02-20), `SizeOfImage=0x690000`, `CheckSum=0x6471B6` (Steam) or `0x64099B` (EA App; identical sections); a different build logs a warning and falls back to signature scan + essential-hook disable. |
 | `GadgetButtonDrawInverseClock` | Called from `ControlBar::updateContextCommand` after the `"ControlBar.wnd:ButtonQueue01"` lookup (`0x5A4113`) -> `0x5AC930` (`__cdecl(GameWindow*, Int percent, Color)`); sets the push-button `drawClock=2`, `percentClock`, `colorClock` and `winSetUserData`. |
 
 Useful scripts:

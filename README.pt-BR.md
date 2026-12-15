@@ -2,13 +2,13 @@
 
 **Idiomas:** [English](README.md) (principal) | [Español](README.es.md) | **Português (Brasil)**
 
-> **Versão beta (v0.1.2-beta).** Este projeto foi desenvolvido com auxílio de
+> **Versão beta (v0.1.3-beta).** Este projeto foi desenvolvido com auxílio de
 > inteligência artificial. É fornecido "como está", sem garantia de qualquer
 > tipo, e você o utiliza por sua conta e risco. Faça backup dos seus saves
 > antes de testar. Veja [DISCLAIMER.md](DISCLAIMER.md).
 
-Mod para **Command & Conquer: Generals – Zero Hour** (Steam `Game.dat`, build
-de 2025-02-20) que eleva a taxa de renderização até **240 FPS**, mantendo a
+Mod para **Command & Conquer: Generals – Zero Hour** (Steam `Game.dat` /
+EA App `game.dat`, build de 2025-02-20) que eleva a taxa de renderização até **240 FPS**, mantendo a
 simulação na velocidade vanilla (o tick lógico original de **30 Hz** por
 padrão; o ajuste de velocidade da escaramuça continua funcionando).
 
@@ -98,9 +98,11 @@ carregam e encaminham as chamadas para `System32`.
 
 ## Compatibilidade e problemas conhecidos (beta)
 
-- Testado com o `Game.dat` da Steam de 2025-02-20 (SHA256
-  `420FBA1D...83EA1`); outros executáveis não são suportados (o mod avisa no
-  log e se desativa se faltarem assinaturas obrigatórias).
+- Testado com o `Game.dat` da Steam (SHA256 `420FBA1D...83EA1`) e o
+  `game.dat` da EA App (SHA256 `253FEBA0...C0221`), builds de 2025-02-20; suas
+  seções `.text/.rdata/.data/.data1/.rsrc` são idênticas byte a byte. Outros
+  executáveis não são suportados (o mod avisa no log e se desativa se faltarem
+  assinaturas obrigatórias).
 - Testado até 240 FPS de renderização / 30.0 ticks lógicos por segundo com a
   velocidade de jogo padrão no mapa shell; ajuste Game Speed da escaramuça,
   campanha e desafio ainda precisam de testes visuais completos.

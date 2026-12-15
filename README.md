@@ -2,12 +2,13 @@
 
 **Languages:** **English** | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
 
-> **Beta release (v0.1.2-beta).** This project was developed with AI assistance.
+> **Beta release (v0.1.3-beta).** This project was developed with AI assistance.
 > It is provided "as is", without warranty of any kind, and you use it at your
 > own risk. Back up your save files before testing. See [DISCLAIMER.md](DISCLAIMER.md).
 
 Single-mod solution for **Command & Conquer: Generals – Zero Hour** (Steam
-`Game.dat`, 2025-02-20 build) that raises the rendering frame rate up to
+`Game.dat` / EA App `game.dat`, 2025-02-20 build) that raises the rendering
+frame rate up to
 **240 FPS** while keeping the simulation at vanilla speed (the original
 **30 Hz** logic tick by default; the skirmish Game Speed slider still works).
 
@@ -118,9 +119,11 @@ and forward the system DLL calls to `System32`.
 
 ## Compatibility and known issues (beta)
 
-- Tested with the Steam `Game.dat` 2025-02-20 build (SHA256
-  `420FBA1D...83EA1`); other executables are not supported (the mod logs a
-  warning and disables itself if required signatures are missing).
+- Tested with the Steam `Game.dat` (SHA256 `420FBA1D...83EA1`) and EA App
+  `game.dat` (SHA256 `253FEBA0...C0221`) 2025-02-20 builds; their
+  `.text/.rdata/.data/.data1/.rsrc` sections are byte-identical. Other
+  executables are not supported (the mod logs a warning and disables itself if
+  required signatures are missing).
 - Smoke-tested up to 240 FPS rendering / 30.0 logic ticks per second at the
   default Game Speed in the shell map; skirmish Game Speed, campaign and
   challenge modes still need full visual play-testing.
@@ -167,10 +170,10 @@ their exports plus safe degradation of the core outside `Game.dat`.
 Package the release ZIP (core, both connectors, example INI and docs):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v0.1.2-beta
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v0.1.3-beta
 ```
 
-Output: `bin\zh-60fps-v0.1.2-beta.zip`.
+Output: `bin\zh-60fps-v0.1.3-beta.zip`.
 
 ## How it works
 
