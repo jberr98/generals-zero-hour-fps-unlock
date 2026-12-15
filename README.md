@@ -8,8 +8,8 @@
 
 Single-mod solution for **Command & Conquer: Generals – Zero Hour** (Steam
 `Game.dat` / EA App `game.dat`, 2025-02-20 build) that raises the rendering
-frame rate up to
-**240 FPS** while keeping the simulation at vanilla speed (the original
+frame rate (**60 FPS** by default, configurable up to 1000 and tested up to
+240 FPS) while keeping the simulation at vanilla speed (the original
 **30 Hz** logic tick by default; the skirmish Game Speed slider still works).
 
 **This is the FPS unlock for the original Zero Hour, with or without your
@@ -20,8 +20,8 @@ server that does not support classic mods, this project keeps the real
 
 ## Features
 
-- **Up to 240 FPS rendering** (configurable) without speeding up the
-  simulation beyond the game's own speed setting.
+- **Configurable render cap (default 60 FPS, tested up to 240 FPS)** without
+  speeding up the simulation beyond the game's own speed setting.
 - **Logic follows the game speed** (30 Hz by default: deterministic vanilla
   timing; the skirmish Game Speed slider and script FPS changes take effect
   and scale logic, animations and effects like vanilla, capped by `TargetFps`
@@ -49,7 +49,7 @@ server that does not support classic mods, this project keeps the real
 - **Core + connectors layout**: one core DLL (`fps-unlock.dll`) and thin proxy
   connectors (`dinput8.dll`, `winmm.dll`) so you can pick a DLL name that does
   not conflict with other mods in your game folder.
-- **GenTool-style camera zoom-out** (`MaxCameraHeight`, default 600 vs vanilla
+- **GenTool-style camera zoom-out** (`MaxCameraHeight`, default 450 vs vanilla
   310) plus whole-terrain drawing, applied at runtime in memory (no game data
   files changed). Works in single-player, skirmish and replays; multiplayer is
   left vanilla.
@@ -78,7 +78,7 @@ automatically so it does not fight GenTool's window position presets (which
 GenTool still provides in reduced mode); camera zoom-out and cursor lock stay
 active. Verified with and without GenTool in `-win`: menu/shell and skirmish
 stayed visible across GenTool check passes (no blackouts), logic stayed at
-30.0 ticks/s, and `MaxCameraHeight=600` worked in both cases.
+30.0 ticks/s, and the camera height override worked in both cases.
 
 If the game seems stuck at ~30 FPS with GenTool, make sure the windowed game
 is in the foreground (GenTool caps a background window to ~30 FPS) and/or
@@ -138,27 +138,28 @@ hook: installed
 init complete
 active=1 (gameMode=..., loading=0 network=no)
 gameSpeed: engineFps=30
-loop: 240.0 updates/s, 30.0 logic ticks/s, 240.0 draws/s, active=1, animMs=..., paused=0, interp=..., parts=..., rate=240.0
+loop: 60.0 updates/s, 30.0 logic ticks/s, 60.0 draws/s, active=1, animMs=..., paused=0, interp=..., parts=..., rate=60.0
 ```
 
-Target is **240 FPS rendering**. At the default game speed (30) logic must
-stay at **30.0 logic ticks/s**; when the skirmish Game Speed slider is set to
-another value (15-60), logic ticks follow that rate (e.g. 59 ticks/s at 59)
-and animations/effects scale with it like vanilla. In the shell map at 4K the
+Default target is **60 FPS rendering** (`TargetFps`, configurable; tested up
+to 240). At the default game speed (30) logic must stay at **30.0 logic
+ticks/s**; when the skirmish Game Speed slider is set to another value
+(15-60), logic ticks follow that rate (e.g. 59 ticks/s at 59) and
+animations/effects scale with it like vanilla. In the shell map at 4K the
 frame rate can dip somewhat depending on scene/particle load. If the log
-prints `note: update rate ... is below TargetFps=240; another limiter is
+prints `note: update rate ... is below TargetFps=60; another limiter is
 active`, check for another FPS limiter (GenTool, vsync, driver cap).
 
 ## Configuration (`fps-unlock.ini`)
 
 | Section / Key | Default | Description |
 | --- | --- | --- |
-| `[fps] TargetFps` | `240` | Render cap (paced with QueryPerformanceCounter). |
+| `[fps] TargetFps` | `60` | Render cap (paced with QueryPerformanceCounter; raise as desired, tested up to 240). |
 | `[fps] LogicHz` | `30` | Fallback logic rate if the game does not report one; the skirmish Game Speed slider / scripts control it while active. |
 | `[fps] DecoupleLogic` | `1` | Decouple logic from rendering. |
 | `[fps] AnimationClock` | `1` | Real-time clock for W3D animations. |
 | `[fps] UnlockDraw` | `1` | Skip the internal draw limiter and enable interpolation. |
-| `[camera] MaxCameraHeight` | `600` | Maximum zoom-out camera height (vanilla `310`). Set `0` to disable the camera override. Single-player/skirmish/replays only. |
+| `[camera] MaxCameraHeight` | `450` | Maximum zoom-out camera height (vanilla `310`). Set `0` to disable the camera override. Single-player/skirmish/replays only. |
 | `[camera] DrawEntireTerrain` | `1` | Draw the whole terrain while zoomed out (avoids unrendered areas, can cost some FPS on big maps). |
 | `[window] Borderless` | `1` | With `-win`, turn the game window into borderless fullscreen. Skipped automatically when GenTool `d3d8.dll` is present. |
 | `[window] CursorLock` | `1` | Keep the mouse cursor inside the game window while it is in the foreground. |
@@ -180,9 +181,9 @@ and forward the system DLL calls to `System32`.
   `.text/.rdata/.data/.data1/.rsrc` sections are byte-identical. Other
   executables are not supported (the mod logs a warning and disables itself if
   required signatures are missing).
-- Smoke-tested up to 240 FPS rendering / 30.0 logic ticks per second at the
-  default Game Speed in the vanilla shell map; skirmish Game Speed, campaign
-  and challenge modes still need full visual play-testing.
+- Smoke-tested up to 240 FPS rendering (default cap 60) / 30.0 logic ticks per
+  second at the default Game Speed in the vanilla shell map; skirmish Game
+  Speed, campaign and challenge modes still need full visual play-testing.
 - Some construction-related effects may still show occasional 30 Hz steps or
   visual edge cases (e.g. unit/production animations and a few building
   construction animations); the build-clock overlay is interpolated and kept

@@ -12,7 +12,8 @@ ENGLISH (primary)
 4. Optional: copy fps-unlock.ini.example as fps-unlock.ini and edit it.
 5. Launch the game normally.
 6. Check fps-unlock.log next to fps-unlock.dll. Active mode should show
-   ~240 updates/s (may vary with scene load) and 30.0 logic ticks/s.
+   ~60 updates/s by default (TargetFps=60; raise it in the INI if you want
+   more) and 30.0 logic ticks/s.
 
 Notes:
 - Only one connector is needed; both load the same fps-unlock.dll core.
@@ -23,7 +24,7 @@ Notes:
   (GenTool caps background windows) and raise or disable GenTool's own FPS
   Limit in its Insert menu.
 - New in this beta: GenTool-style camera zoom-out (INI [camera]
-  MaxCameraHeight=600, DrawEntireTerrain=1) and, when launched with -win,
+  MaxCameraHeight=450, DrawEntireTerrain=1) and, when launched with -win,
   borderless fullscreen (INI [window] Borderless=1) plus cursor lock
   (CursorLock=1). Borderless is skipped automatically when GenTool d3d8.dll is
   present (GenTool keeps its own window presets); zoom-out and cursor lock
@@ -49,7 +50,8 @@ ESPAÑOL
 4. Opcional: copia fps-unlock.ini.example como fps-unlock.ini y edítalo.
 5. Inicia el juego normalmente.
 6. Revisa fps-unlock.log junto a fps-unlock.dll. En modo activo debe mostrar
-   ~240 updates/s (puede variar según la escena) y 30.0 logic ticks/s.
+   ~60 updates/s por defecto (TargetFps=60; súbelo en el INI si quieres más)
+   y 30.0 logic ticks/s.
 
 Notas:
 - Solo hace falta un conector; ambos cargan el mismo núcleo fps-unlock.dll.
@@ -60,7 +62,7 @@ Notas:
   juego en primer plano (GenTool limita ventanas en segundo plano) y sube o
   desactiva el FPS Limit propio de GenTool en su menú Insert.
 - Nuevo en esta beta: zoom-out de cámara estilo GenTool (INI [camera]
-  MaxCameraHeight=600, DrawEntireTerrain=1) y, al lanzar con -win, pantalla
+  MaxCameraHeight=450, DrawEntireTerrain=1) y, al lanzar con -win, pantalla
   completa sin bordes (INI [window] Borderless=1) más bloqueo de cursor
   (CursorLock=1). El modo sin bordes se omite automáticamente si está presente
   el d3d8.dll de GenTool (GenTool conserva sus presets de ventana); el zoom-out
@@ -88,7 +90,8 @@ PORTUGUÊS (BRASIL)
 4. Opcional: copie fps-unlock.ini.example como fps-unlock.ini e edite.
 5. Inicie o jogo normalmente.
 6. Verifique fps-unlock.log ao lado de fps-unlock.dll. O modo ativo deve
-   mostrar ~240 updates/s (pode variar conforme a cena) e 30.0 logic ticks/s.
+   mostrar ~60 updates/s por padrão (TargetFps=60; aumente no INI se quiser
+   mais) e 30.0 logic ticks/s.
 
 Notas:
 - Apenas um conector é necessário; ambos carregam o mesmo núcleo fps-unlock.dll.
@@ -99,7 +102,7 @@ Notas:
   em primeiro plano (o GenTool limita janelas em segundo plano) e aumente ou
   desative o FPS Limit do próprio GenTool no menu Insert.
 - Novo nesta beta: zoom-out de câmera estilo GenTool (INI [camera]
-  MaxCameraHeight=600, DrawEntireTerrain=1) e, ao iniciar com -win, tela cheia
+  MaxCameraHeight=450, DrawEntireTerrain=1) e, ao iniciar com -win, tela cheia
   sem bordas (INI [window] Borderless=1) mais bloqueio de cursor (CursorLock=1).
   O modo sem bordas é pulado automaticamente se o d3d8.dll do GenTool estiver
   presente (o GenTool mantém seus presets de janela); o zoom-out e o bloqueio

@@ -8,7 +8,7 @@
 > antes de testar. Veja [DISCLAIMER.md](DISCLAIMER.md).
 
 Mod para **Command & Conquer: Generals – Zero Hour** (Steam `Game.dat` /
-EA App `game.dat`, build de 2025-02-20) que eleva a taxa de renderização até **240 FPS**, mantendo a
+EA App `game.dat`, build de 2025-02-20) que eleva a taxa de renderização (**60 FPS** por padrão, configurável até 1000 e testado até **240 FPS**), mantendo a
 simulação na velocidade vanilla (o tick lógico original de **30 Hz** por
 padrão; o ajuste de velocidade da escaramuça continua funcionando).
 
@@ -20,7 +20,7 @@ real, suas regras, mapas e mods intactos.
 
 ## Recursos
 
-- **Renderização até 240 FPS** (configurável) sem acelerar a simulação além do
+- **Limite de renderização configurável (60 FPS por padrão, testado até 240 FPS)** sem acelerar a simulação além do
   ajuste de velocidade do próprio jogo.
 - **A lógica segue a velocidade do jogo** (30 Hz por padrão: ritmo vanilla
   determinístico; o ajuste Game Speed da escaramuça e mudanças de FPS por
@@ -51,7 +51,7 @@ real, suas regras, mapas e mods intactos.
 - **Núcleo + conectores**: um DLL núcleo (`fps-unlock.dll`) e conectores finos
   (`dinput8.dll`, `winmm.dll`) para escolher um nome de DLL que não conflite
   com outros mods na pasta do jogo.
-- **Zoom-out de câmera estilo GenTool** (`MaxCameraHeight`, padrão 600 contra
+- **Zoom-out de câmera estilo GenTool** (`MaxCameraHeight`, padrão 450 contra
   310 do vanilla) com desenho de todo o terreno, aplicado em memória em tempo
   de execução (sem alterar arquivos de dados do jogo). Funciona em um jogador,
   escaramuça e replays; o multijogador fica vanilla.
@@ -84,7 +84,7 @@ GenTool (que o GenTool ainda oferece em modo reduzido); o zoom-out e o bloqueio
 de cursor continuam ativos. Verificado com e sem GenTool em `-win`: menu/shell
 e escaramuça permaneceram visíveis durante vários ciclos de verificação do
 GenTool (sem telas pretas), a lógica ficou em 30.0 ticks/s e
-`MaxCameraHeight=600` funcionou nos dois casos.
+o override de altura de câmera funcionou nos dois casos.
 
 Se o jogo parecer travado em ~30 FPS com o GenTool, verifique se a janela do
 jogo (em modo janela) está em primeiro plano (o GenTool limita uma janela em
@@ -141,12 +141,12 @@ pasta do jogo for somente leitura).
 
 | Seção / Chave | Padrão | Descrição |
 | --- | --- | --- |
-| `[fps] TargetFps` | `240` | Limite de renderização (medido com QueryPerformanceCounter). |
+| `[fps] TargetFps` | `60` | Limite de renderização (medido com QueryPerformanceCounter; aumente se quiser, testado até 240). |
 | `[fps] LogicHz` | `30` | Taxa lógica de reserva se o jogo não informar uma; o ajuste Game Speed da escaramuça / scripts controlam em modo ativo. |
 | `[fps] DecoupleLogic` | `1` | Desacopla a lógica da renderização. |
 | `[fps] AnimationClock` | `1` | Relógio em tempo real para animações W3D. |
 | `[fps] UnlockDraw` | `1` | Ignora o limitador interno de desenho e ativa a interpolação. |
-| `[camera] MaxCameraHeight` | `600` | Altura máxima de câmera para afastar o zoom (vanilla `310`). `0` desativa o override de câmera. Só um jogador/escaramuça/replays. |
+| `[camera] MaxCameraHeight` | `450` | Altura máxima de câmera para afastar o zoom (vanilla `310`). `0` desativa o override de câmera. Só um jogador/escaramuça/replays. |
 | `[camera] DrawEntireTerrain` | `1` | Desenha todo o terreno enquanto o zoom está afastado (evita áreas sem renderização; pode custar alguns FPS em mapas grandes). |
 | `[window] Borderless` | `1` | Com `-win`, transforma a janela do jogo em tela cheia sem bordas. Pulado automaticamente se o `d3d8.dll` do GenTool estiver presente. |
 | `[window] CursorLock` | `1` | Mantém o cursor dentro da janela do jogo enquanto ela está em primeiro plano. |
@@ -168,9 +168,10 @@ carregam e encaminham as chamadas para `System32`.
   seções `.text/.rdata/.data/.data1/.rsrc` são idênticas byte a byte. Outros
   executáveis não são suportados (o mod avisa no log e se desativa se faltarem
   assinaturas obrigatórias).
-- Testado até 240 FPS de renderização / 30.0 ticks lógicos por segundo com a
-  velocidade de jogo padrão no mapa shell vanilla; ajuste Game Speed da
-  escaramuça, campanha e desafio ainda precisam de testes visuais completos.
+- Testado até 240 FPS de renderização (limite padrão 60) / 30.0 ticks lógicos
+  por segundo com a velocidade de jogo padrão no mapa shell vanilla; ajuste
+  Game Speed da escaramuça, campanha e desafio ainda precisam de testes visuais
+  completos.
 - Alguns efeitos de construção ainda podem mostrar passos ocasionais de 30 Hz
   ou detalhes visuais estranhos (animações de produção de unidades e algumas
   animações de construção de edifícios); o relógio de construção é interpolado

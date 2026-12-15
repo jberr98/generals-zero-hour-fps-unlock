@@ -192,7 +192,7 @@ struct Options
 	bool decoupleLogic = true;
 	bool animationClock = true;
 	bool unlockDraw = true;
-	int maxCameraHeight = 600;       // 0 = leave vanilla camera limits alone
+	int maxCameraHeight = 450;       // 0 = leave vanilla camera limits alone
 	bool drawEntireTerrain = true;
 	bool borderless = true;
 	bool cursorLock = true;
@@ -218,7 +218,7 @@ void loadOptions()
 	g_opt.decoupleLogic = GetPrivateProfileIntA("fps", "DecoupleLogic", 1, ini) != 0;
 	g_opt.animationClock = GetPrivateProfileIntA("fps", "AnimationClock", 1, ini) != 0;
 	g_opt.unlockDraw = GetPrivateProfileIntA("fps", "UnlockDraw", 1, ini) != 0;
-	g_opt.maxCameraHeight = GetPrivateProfileIntA("camera", "MaxCameraHeight", 600, ini);
+	g_opt.maxCameraHeight = GetPrivateProfileIntA("camera", "MaxCameraHeight", 450, ini);
 	g_opt.drawEntireTerrain = GetPrivateProfileIntA("camera", "DrawEntireTerrain", 1, ini) != 0;
 	g_opt.borderless = GetPrivateProfileIntA("window", "Borderless", 1, ini) != 0;
 	g_opt.cursorLock = GetPrivateProfileIntA("window", "CursorLock", 1, ini) != 0;

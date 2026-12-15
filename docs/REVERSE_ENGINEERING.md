@@ -613,13 +613,13 @@ vanilla and GenTool coexistence remains the only GenTool goal.
     `applyCameraToView`, `restoreCameraHeight` in `src/hooks.cpp`): on active
     state save vanilla `GlobalData+0x178`/`+0x3F` and view max (scale factor
     `viewMax/globalMax`, normally 1), write `MaxCameraHeight = [camera]
-    MaxCameraHeight` (default 600) and `DrawEntireTerrain = 1` (if
+    MaxCameraHeight` (default 450 since v0.1.8-beta; 600 in v0.1.7-beta) and `DrawEntireTerrain = 1` (if
     `DrawEntireTerrain=1`, default), and mirror
     `view+0x38 = MaxCameraHeight * scale` before every `W3DView::update` call so
     the game's own zoom input (mouse wheel) respects the new maximum. All values
     are restored when active state ends (loading screens, menu transitions,
     multiplayer). `MaxCameraHeight=0` disables the override; values below 310
-    are clamped to 310. Logs `camera: MaxCameraHeight 310.0 -> 600,
+    are clamped to 310. Logs `camera: MaxCameraHeight 310.0 -> 450,
     DrawEntireTerrain=1 (view limit scaled)`.
   - Not implemented (out of scope for now): GenTool camera pitch/rotation
     hotkeys, adjustable scroll-speed setting, replay controls/observer,
@@ -736,6 +736,18 @@ vanilla and GenTool coexistence remains the only GenTool goal.
     GenTool sync log line. Menu clicks, skirmish load and zoom-out worked,
     Steam FPS overlay showed 240 FPS, 30.0 logic ticks/s, `view maxH/target =
     600`, `clipcursor` equal to the window client rect while foreground.
+- `v0.1.8-beta` default changes: compiled defaults and `fps-unlock.ini.example`
+  now use `TargetFps=60` (was 240) and `MaxCameraHeight=450` (was 600). Tested
+  with no `fps-unlock.ini`:
+  - GenTool disabled (`d3d8.dll.disabled`, as left by the user): log shows
+    `config: TargetFps=60 ... MaxCameraHeight=450 ...`, `window: borderless
+    fullscreen applied` (no GenTool line), `camera: MaxCameraHeight 310.0 ->
+    450, DrawEntireTerrain=1`, 60.0 updates/s with 30.0 logic ticks/s, and
+    probe showed `view maxH=450`, `view target≈449.4`.
+  - GenTool d3d8.dll temporarily present: `GenTool d3d8.dll ... code integrity
+    snapshot sync active (20 hook sites)`, `borderless skipped`, `camera:
+    MaxCameraHeight 310.0 -> 450`, 60.0 updates/s with 30.0 logic ticks/s; the
+    temporary copy was removed afterwards (user's `d3d8.dll.disabled` intact).
 
 ## 7. Porting recipe to another SAGE game
 

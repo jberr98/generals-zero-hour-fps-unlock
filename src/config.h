@@ -4,8 +4,8 @@
 
 namespace cfg {
 
-// Render FPS cap. Vanilla runs at 30.
-constexpr int kTargetFps = 240;
+// Default render FPS cap. Vanilla runs at 30; raise via TargetFps in the INI.
+constexpr int kTargetFps = 60;
 
 // Simulation ticks per second: NEVER change this; the game is deterministic at 30.
 constexpr int kLogicHz = 30;

@@ -8,7 +8,7 @@
 > antes de probarlo. Consulta [DISCLAIMER.md](DISCLAIMER.md).
 
 Mod para **Command & Conquer: Generals - Zero Hour** (Steam `Game.dat` /
-EA App `game.dat`, build del 2025-02-20) que eleva la tasa de renderizado hasta **240 FPS** manteniendo
+EA App `game.dat`, build del 2025-02-20) que eleva la tasa de renderizado (**60 FPS** por defecto, configurable hasta 1000 y probado hasta **240 FPS**) manteniendo
 la simulación a velocidad vanilla (el tick lógico original de **30 Hz** por
 defecto; el ajuste de velocidad de la escaramuza sigue funcionando).
 
@@ -20,7 +20,7 @@ real, sus reglas, mapas y mods intactos.
 
 ## Características
 
-- **Renderizado hasta 240 FPS** (configurable) sin acelerar la simulación más
+- **Límite de renderizado configurable (60 FPS por defecto, probado hasta 240 FPS)** sin acelerar la simulación más
   allá del ajuste de velocidad del propio juego.
 - **La lógica sigue la velocidad del juego** (30 Hz por defecto: ritmo vanilla
   determinista; el ajuste Game Speed de la escaramuza y los cambios de FPS por
@@ -51,7 +51,7 @@ real, sus reglas, mapas y mods intactos.
 - **Núcleo + conectores**: un DLL núcleo (`fps-unlock.dll`) y conectores finos
   (`dinput8.dll`, `winmm.dll`) para elegir un nombre de DLL que no choque con
   otros mods en la carpeta del juego.
-- **Zoom-out de cámara estilo GenTool** (`MaxCameraHeight`, por defecto 600
+- **Zoom-out de cámara estilo GenTool** (`MaxCameraHeight`, por defecto 450
   frente a 310 de vanilla) con dibujado de todo el terreno, aplicado en memoria
   en tiempo de ejecución (sin modificar archivos de datos del juego). Funciona
   en un jugador, escaramuza y replays; el multijugador queda vanilla.
@@ -84,7 +84,7 @@ ventana de GenTool (que GenTool sigue ofreciendo en modo reducido); el zoom-out
 y el bloqueo de cursor siguen activos. Verificado con y sin GenTool en `-win`:
 menú/shell y escaramuza siguieron visibles durante varios ciclos de
 comprobación de GenTool (sin pantallas negras), la lógica se mantuvo en 30.0
-ticks/s y `MaxCameraHeight=600` funcionó en ambos casos.
+ticks/s y el override de altura de cámara funcionó en ambos casos.
 
 Si el juego parece quedarse a ~30 FPS con GenTool, comprueba que la ventana del
 juego (en modo ventana) esté en primer plano (GenTool limita a ~30 FPS una
@@ -148,28 +148,28 @@ hook: installed
 init complete
 active=1 (gameMode=..., loading=0 network=no)
 gameSpeed: engineFps=30
-loop: 240.0 updates/s, 30.0 logic ticks/s, 240.0 draws/s, active=1, animMs=..., paused=0, interp=..., parts=..., rate=240.0
+loop: 60.0 updates/s, 30.0 logic ticks/s, 60.0 draws/s, active=1, animMs=..., paused=0, interp=..., parts=..., rate=60.0
 ```
 
-El objetivo es **240 FPS de renderizado**. Con la velocidad de juego por
+El objetivo por defecto es **60 FPS de renderizado** (`TargetFps`, configurable; probado hasta 240). Con la velocidad de juego por
 defecto (30) los ticks lógicos deben mantenerse en **30.0/s**; si el ajuste
 Game Speed de la escaramuza se pone en otro valor (15-60), los ticks lógicos
 siguen esa tasa (p. ej. 59 ticks/s a 59) y las animaciones/efectos escalan
 igual que en vanilla. En el mapa shell a 4K los FPS pueden bajar algo según la
 escena y las partículas. Si el log muestra `note: update rate ... is below
-TargetFps=240; another limiter is active`, revisa si hay otro limitador
+TargetFps=60; another limiter is active`, revisa si hay otro limitador
 (GenTool, vsync, límite del driver).
 
 ## Configuración (`fps-unlock.ini`)
 
 | Sección / Clave | Defecto | Descripción |
 | --- | --- | --- |
-| `[fps] TargetFps` | `240` | Límite de renderizado (medido con QueryPerformanceCounter). |
+| `[fps] TargetFps` | `60` | Límite de renderizado (medido con QueryPerformanceCounter; súbelo si quieres, probado hasta 240). |
 | `[fps] LogicHz` | `30` | Tasa lógica de reserva si el juego no informa una; el ajuste Game Speed de la escaramuza / scripts la controlan en modo activo. |
 | `[fps] DecoupleLogic` | `1` | Desacopla lógica del renderizado. |
 | `[fps] AnimationClock` | `1` | Reloj en tiempo real para animaciones W3D. |
 | `[fps] UnlockDraw` | `1` | Salta el limitador interno de dibujo y activa interpolación. |
-| `[camera] MaxCameraHeight` | `600` | Altura máxima de cámara para alejar el zoom (vanilla `310`). `0` desactiva el override de cámara. Solo un jugador/escaramuza/replays. |
+| `[camera] MaxCameraHeight` | `450` | Altura máxima de cámara para alejar el zoom (vanilla `310`). `0` desactiva el override de cámara. Solo un jugador/escaramuza/replays. |
 | `[camera] DrawEntireTerrain` | `1` | Dibuja todo el terreno mientras el zoom está alejado (evita zonas sin renderizar; puede costar algunos FPS en mapas grandes). |
 | `[window] Borderless` | `1` | Con `-win`, convierte la ventana del juego en pantalla completa sin bordes. Se omite automáticamente si está presente el `d3d8.dll` de GenTool. |
 | `[window] CursorLock` | `1` | Mantiene el cursor dentro de la ventana del juego mientras está en primer plano. |
@@ -191,9 +191,10 @@ cargan y reenvían las llamadas a `System32`.
   secciones `.text/.rdata/.data/.data1/.rsrc` son idénticas byte a byte. Otras
   ejecutables no están soportadas (el mod avisa en el log y se desactiva si
   faltan firmas requeridas).
-- Probado hasta 240 FPS de renderizado / 30.0 ticks lógicos por segundo con la
-  velocidad de juego por defecto en el mapa shell vanilla; el ajuste Game Speed
-  de escaramuza, campaña y desafío aún necesitan pruebas visuales completas.
+- Probado hasta 240 FPS de renderizado (límite por defecto 60) / 30.0 ticks
+  lógicos por segundo con la velocidad de juego por defecto en el mapa shell
+  vanilla; el ajuste Game Speed de escaramuza, campaña y desafío aún necesitan
+  pruebas visuales completas.
 - Algunos efectos de construcción aún pueden mostrar saltos ocasionales a
   30 Hz o detalles visuales raros (animaciones de producción de unidades y
   algunas animaciones de construcción de edificios); el reloj de construcción

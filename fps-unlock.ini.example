@@ -4,9 +4,10 @@
 ; as "fps-unlock.ini" and edit the values.
 
 [fps]
-; Render frame rate cap (FPS). Keep this at or above the game's Game Speed
-; setting so the chosen logic rate can keep up.
-TargetFps=240
+; Render frame rate cap (FPS). 60 is the default (most displays); raise it as
+; desired (tested up to 240). Keep it at or above the game's Game Speed setting
+; so the chosen logic rate can keep up.
+TargetFps=60
 
 ; Fallback simulation ticks per second if the game does not report its own
 ; speed. The skirmish Game Speed slider / scripts control it while active.
@@ -25,9 +26,9 @@ UnlockDraw=1
 
 [camera]
 ; GenTool-like zoom-out: raise the game's maximum camera height (vanilla is
-; 310). 0 disables the camera override. Applies in single-player/skirmish/
-; replays only; multiplayer is left vanilla.
-MaxCameraHeight=600
+; 310; default 450). 0 disables the camera override. Applies in single-player/
+; skirmish/replays only; multiplayer is left vanilla.
+MaxCameraHeight=450
 
 ; 1 = draw the whole terrain while the camera override is active, so zooming
 ; far out does not leave unrendered terrain. Can cost some FPS on big maps.
