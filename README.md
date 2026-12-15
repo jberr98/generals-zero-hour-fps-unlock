@@ -96,10 +96,14 @@ sync is located by scanning, and the log warns if it is not found.
   mod-specific visual quirks are out of scope. Development and testing focus
   on **vanilla Zero Hour**; mod-specific problems are not investigated in
   depth. Test with your own mod set.
-- **ShockWave note:** some custom unit ground ring decals showed fast
-  alternating/merging visuals in the ShockWave test. The engine's decal state
-  and fade run once per logic tick (not per rendered frame), so this appears
-  to be mod-specific behavior/assets and is not being chased for the beta.
+- **ShockWave note:** some custom unit ground ring decals (orange circles
+  moving/alternating erratically between units) showed fast alternating/merging
+  visuals in the ShockWave test. **Confirmed by the tester:** the rings do not
+  appear in vanilla Zero Hour with the FPS unlock and only appear with ShockWave
+  installed, so they are caused by the mod, not by `fps-unlock`. The engine's
+  decal state and fade run once per logic tick (not per rendered frame), so
+  this is ShockWave-specific behavior/assets and is not being chased for the
+  beta.
 
 ## Installation
 

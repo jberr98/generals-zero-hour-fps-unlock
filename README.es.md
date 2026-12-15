@@ -106,10 +106,14 @@ escaneo y el log avisa si no se encuentra.
   específicos de mods no se investigan a fondo. Prueba con tu propio conjunto
   de mods.
 - **Nota sobre ShockWave:** algunos decales circulares en el suelo de unidades
-  personalizadas mostraron una alternancia/fusión muy rápida en la prueba con
-  ShockWave. El estado y desvanecido de los decales del motor corren una vez
-  por tick lógico (no por frame renderizado), así que parece comportamiento o
-  assets propios del mod y no se está persiguiendo para la beta.
+  personalizadas (círculos naranjas que se mueven/alternan de forma errática
+  entre unidades) mostraron una alternancia/fusión muy rápida en la prueba con
+  ShockWave. **Confirmado por el tester:** los círculos no aparecen en Zero Hour
+  vanilla con el desbloqueo de FPS y solo aparecen con ShockWave instalado, así
+  que los causa el mod, no `fps-unlock`. El estado y desvanecido de los decales
+  del motor corren una vez por tick lógico (no por frame renderizado), así que
+  es comportamiento/assets propios de ShockWave y no se está persiguiendo para
+  la beta.
 
 ## Instalación
 

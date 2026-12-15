@@ -485,7 +485,10 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
   `GameLogic::update` via `setFrame`; do not confuse it with the
   `W3DDisplay::draw` static `0xA1AD3C` reset by `HookDraw`). So decal timing is
   per logic tick, not accelerated, and the ShockWave visual is treated as
-  mod/asset-specific behavior and not chased.
+  mod/asset-specific behavior and not chased. **Confirmed by the tester:**
+  the orange rings moving erratically between units do not appear in vanilla
+  Zero Hour with the FPS unlock; they only appear with ShockWave installed, so
+  they are caused by ShockWave, not by `fps-unlock`.
 
 ### What intentionally stays at 30 Hz (sanity checklist)
 
