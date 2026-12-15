@@ -2,7 +2,7 @@
 
 **Idiomas:** [English](README.md) (principal) | [Español](README.es.md) | **Português (Brasil)**
 
-> **Versão beta (v0.1.7-beta).** Este projeto foi desenvolvido com auxílio de
+> **Versão beta (v0.1.9-beta).** Este projeto foi desenvolvido com auxílio de
 > inteligência artificial. É fornecido "como está", sem garantia de qualquer
 > tipo, e você o utiliza por sua conta e risco. Faça backup dos seus saves
 > antes de testar. Veja [DISCLAIMER.md](DISCLAIMER.md).
@@ -105,15 +105,18 @@ por varredura e o log avisa se não for encontrada.
   desenvolvimento e os testes são focados no **Zero Hour vanilla**; problemas
   específicos de mods não são investigados a fundo. Teste com o seu próprio
   conjunto de mods.
-- **Nota sobre o ShockWave:** alguns decais circulares no chão de unidades
-  personalizadas (círculos laranjas que se movem/alternam de forma errática
-  entre unidades) mostraram alternância/fusão muito rápida no teste com
-  ShockWave. **Confirmado pelo testador:** os círculos não aparecem no Zero
-  Hour vanilla com o desbloqueio de FPS e só aparecem com o ShockWave
-  instalado, portanto são causados pelo mod, não pelo `fps-unlock`. O estado e o
-  fade dos decais do motor rodam uma vez por tick lógico (não por frame
-  renderizado), então isso é comportamento/assets específicos do ShockWave e
-  não está sendo investigado para a beta.
+- **Anéis de aura do ShockWave (corrigido na v0.1.9-beta):** os decais de
+  traje químico e aura do ShockWave são objetos `FS_FAKE` invisíveis de curta
+  duração (por exemplo `ChinaChemSuitDecal`) criados a cada tick lógico em cada
+  unidade afetada. Como esses objetos são constantemente destruídos e
+  reciclados, o cache de interpolação em `interp.cpp` (antes indexado apenas
+  pelo ponteiro de Object) podia interpolar um decal novo a partir da
+  transformação antiga de um decal morto em outra unidade, fazendo os círculos
+  laranjas deslizarem de forma errática entre unidades. Corrigido tratando uma
+  entrada como nova quando o `m_id` único do Drawable muda ou quando ela não
+  foi vista no frame anterior. Verificado com ShockWave: os anéis permanecem
+  nos pés das unidades. É uma correção genérica do núcleo, não um módulo
+  específico do ShockWave.
 
 ## Instalação
 

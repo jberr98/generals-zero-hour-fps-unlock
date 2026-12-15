@@ -2,7 +2,7 @@
 
 **Idiomas:** [English](README.md) (principal) | **Español** | [Português (Brasil)](README.pt-BR.md)
 
-> **Versión beta (v0.1.7-beta).** Este proyecto fue desarrollado con ayuda de
+> **Versión beta (v0.1.9-beta).** Este proyecto fue desarrollado con ayuda de
 > inteligencia artificial. Se entrega "tal cual", sin garantía de ningún tipo,
 > y lo usas bajo tu propio riesgo. Haz una copia de seguridad de tus partidas
 > antes de probarlo. Consulta [DISCLAIMER.md](DISCLAIMER.md).
@@ -105,15 +105,18 @@ escaneo y el log avisa si no se encuentra.
   desarrollo y las pruebas se centran en **Zero Hour vanilla**; los problemas
   específicos de mods no se investigan a fondo. Prueba con tu propio conjunto
   de mods.
-- **Nota sobre ShockWave:** algunos decales circulares en el suelo de unidades
-  personalizadas (círculos naranjas que se mueven/alternan de forma errática
-  entre unidades) mostraron una alternancia/fusión muy rápida en la prueba con
-  ShockWave. **Confirmado por el tester:** los círculos no aparecen en Zero Hour
-  vanilla con el desbloqueo de FPS y solo aparecen con ShockWave instalado, así
-  que los causa el mod, no `fps-unlock`. El estado y desvanecido de los decales
-  del motor corren una vez por tick lógico (no por frame renderizado), así que
-  es comportamiento/assets propios de ShockWave y no se está persiguiendo para
-  la beta.
+- **Círculos de aura de ShockWave (corregido en v0.1.9-beta):** los decales de
+  traje químico y aura de ShockWave son objetos `FS_FAKE` invisibles de corta
+  vida (por ejemplo `ChinaChemSuitDecal`) que se crean cada tick lógico en cada
+  unidad afectada. Como esos objetos se destruyen y reciclan constantemente, la
+  caché de interpolación de `interp.cpp` (antes indexada solo por el puntero de
+  Object) podía interpolar un decal nuevo desde la transformación antigua de un
+  decal muerto en otra unidad, haciendo que los círculos naranjas se deslizaran
+  erráticamente entre unidades. Corregido tratando una entrada como nueva
+  cuando cambia el `m_id` único del Drawable o cuando no se vio en el frame
+  anterior. Verificado con ShockWave: los círculos permanecen a los pies de las
+  unidades. Es un arreglo genérico del núcleo, no un módulo específico de
+  ShockWave.
 
 ## Instalación
 

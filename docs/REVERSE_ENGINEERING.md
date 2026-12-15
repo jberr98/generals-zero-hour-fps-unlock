@@ -475,20 +475,42 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
 - **Mods and ShockWave (supported? no):** the project focuses on vanilla Zero
   Hour. ShockWave was tested (skirmish/combat) and rated 9.5-9.8/10 in that
   session, but mod support is not guaranteed: mods can change assets, scripts,
-  behaviors and engine assumptions. In the ShockWave test, some yellow infantry showed
-  orange ring-like ground decals alternating/merging very fast. Those rings
-  are the engine horde/nationalism/fanaticism terrain decals
-  (`W3DModelDraw::setTerrainDecal` / `HordeUpdate`): the decal state and fade
-  run inside `Drawable::updateDrawable`, which `GameClient::update` only runs
-  when `m_frame` changes (`lastFrame == m_frame`, verified in the binary at
-  `0x4A9F28`: static `0x9E5F14` vs `[GameClient+0xC]`, set by
-  `GameLogic::update` via `setFrame`; do not confuse it with the
-  `W3DDisplay::draw` static `0xA1AD3C` reset by `HookDraw`). So decal timing is
-  per logic tick, not accelerated, and the ShockWave visual is treated as
-  mod/asset-specific behavior and not chased. **Confirmed by the tester:**
-  the orange rings moving erratically between units do not appear in vanilla
-  Zero Hour with the FPS unlock; they only appear with ShockWave installed, so
-  they are caused by ShockWave, not by `fps-unlock`.
+  behaviors and engine assumptions.
+  - **ShockWave Chemical Suit/aura ring bug (fixed in v0.1.9-beta).** In the
+    ShockWave test, yellow Nuke-General infantry with Chemical Suits showed
+    orange ring-like ground decals moving erratically between units. Those
+    rings are ShockWave aura decal objects (`ChinaChemSuitDecal`,
+    `ShadowTexture = EXNukeSuit`, `KindOf = ... FS_FAKE`, `Scale = 50`,
+    `ShadowSizeX/Y = 15`, `DeletionUpdate 30/30`) spawned at each affected
+    unit's feet by `FireWeaponWhenDamagedBehavior` -> `ChinaChemDecalWeapon` ->
+    `FireOCL = OCL_ChinaChemSuitDecal` (same pattern as `AmbulanceHealDecal`,
+    `ECMTankJammerDecal`, `SpeakerTowerPropagandaDecal`, etc.). Because
+    `Drawable::friend_bindToObject`/`changedTeam` treat `KINDOF_FS_FAKE`
+    objects as terrain decals (`Drawable::setTerrainDecal(
+    TERRAIN_DECAL_SHADOW_TEXTURE)` -> `W3DModelDraw::setTerrainDecal` ->
+    `W3DProjectedShadowManager::addDecal(m_renderObject)`, rendered by
+    `queueDecal` from `robj->Get_Transform()`), each decal follows its own
+    short-lived Object/Drawable. With ShockWave installed, dozens/hundreds of
+    these decal objects are destroyed and recreated every logic tick. The
+    interpolation cache in `src/interp.cpp` was keyed only by `Object*`, and
+    dead entries were never invalidated: when the object pool recycled an
+    Object/Drawable address for a new decal at another unit, the cache treated
+    it as the same object and blended from the dead decal's old transform to
+    the new one (within `kMaxJump = 150`), so rings slid erratically between
+    units. Fix: every `Entry` now stores the Drawable's unique `DrawableID`
+    (`Drawable+0x8C`; layout from Drawable.h: `m_object` +0x88, `m_id` +0x8C,
+    `m_nextDrawable` +0x90); `processObject` treats the slot as fresh
+    (`prev = cur = mat`, no blend) when the cache entry was newly inserted,
+    when `DrawableID` changed, or when the slot was not seen in the previous
+    frame (`seenGen != g_gen - 1`). This is a generic interpolation-cache fix
+    in the core, not a ShockWave-only module; it also protects other
+    short-lived/recycled objects.
+  - The earlier horde/nationalism/fanaticism decal analysis remains valid:
+    those decals are attached to the unit's own Drawable and fade in
+    `Drawable::updateDrawable`, which `GameClient::update` only runs when
+    `m_frame` changes (`0x4A9F28`: static `0x9E5F14` vs `[GameClient+0xC]`,
+    distinct from the `W3DDisplay::draw` static `0xA1AD3C` reset by
+    `HookDraw`), so their timing is per logic tick.
 
 ### What intentionally stays at 30 Hz (sanity checklist)
 
@@ -751,6 +773,13 @@ vanilla and GenTool coexistence remains the only GenTool goal.
     snapshot sync active (20 hook sites)`, `borderless skipped`, `camera:
     MaxCameraHeight 310.0 -> 450`, 60.0 updates/s with 30.0 logic ticks/s; the
     temporary copy was removed afterwards (user's `d3d8.dll.disabled` intact).
+- `v0.1.9-beta` interpolation-cache fix tested in ShockWave (activated by the
+  launcher's `.gib`->`.big` mapping, loaded save with China Nuke General
+  infantry + Chemical Suits): 60.0 updates/s, 30.0 logic ticks/s, interp
+  tracked ~2012 drawables, orange `EXNukeSuit` rings stayed centered under the
+  infantry's feet (desktop screenshots) instead of sliding between units;
+  vanilla smoke tests after the change remained 60 FPS / 30 ticks. All
+  ShockWave mapping files were restored afterwards.
 
 ## 7. Porting recipe to another SAGE game
 

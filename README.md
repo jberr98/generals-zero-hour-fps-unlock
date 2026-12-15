@@ -2,7 +2,7 @@
 
 **Languages:** **English** | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
 
-> **Beta release (v0.1.7-beta).** This project was developed with AI assistance.
+> **Beta release (v0.1.9-beta).** This project was developed with AI assistance.
 > It is provided "as is", without warranty of any kind, and you use it at your
 > own risk. Back up your save files before testing. See [DISCLAIMER.md](DISCLAIMER.md).
 
@@ -96,14 +96,17 @@ sync is located by scanning, and the log warns if it is not found.
   mod-specific visual quirks are out of scope. Development and testing focus
   on **vanilla Zero Hour**; mod-specific problems are not investigated in
   depth. Test with your own mod set.
-- **ShockWave note:** some custom unit ground ring decals (orange circles
-  moving/alternating erratically between units) showed fast alternating/merging
-  visuals in the ShockWave test. **Confirmed by the tester:** the rings do not
-  appear in vanilla Zero Hour with the FPS unlock and only appear with ShockWave
-  installed, so they are caused by the mod, not by `fps-unlock`. The engine's
-  decal state and fade run once per logic tick (not per rendered frame), so
-  this is ShockWave-specific behavior/assets and is not being chased for the
-  beta.
+- **ShockWave aura rings (fixed in v0.1.9-beta):** ShockWave's Chemical Suit
+  and aura decals are short-lived invisible `FS_FAKE` decal objects (for example
+  `ChinaChemSuitDecal`) spawned every logic tick at each affected unit. Because
+  those objects are constantly destroyed and recycled, the interpolation cache
+  in `interp.cpp` (previously keyed only by Object pointer) could interpolate a
+  newly spawned decal from a dead decal's old transform at another unit, making
+  the orange rings slide erratically between units. Fixed by treating a cache
+  slot as fresh whenever the Drawable's unique `m_id` changes or the slot was
+  not seen in the previous frame. Verified with ShockWave: the rings stay at
+  the units' feet. This is a generic core interpolation fix, not a
+  ShockWave-specific module.
 
 ## Installation
 

@@ -18,6 +18,7 @@ struct Entry
 	float cur[12];
 	double changeMs;
 	uint32_t seenGen;
+	uint32_t drawableId;
 	float savedPos[3];
 	void* drawable;
 	float savedDrawPos[3];
@@ -25,6 +26,7 @@ struct Entry
 
 constexpr int kSlots = 8192;
 constexpr uintptr_t kDrawableObjectOff = 0x88;
+constexpr uintptr_t kDrawableIdOff = 0x8C;     // DrawableID m_id (unique per drawable)
 constexpr uintptr_t kDrawableNextOff = 0x90;
 constexpr uintptr_t kThingTransformOff = 0x8;
 // Thing::m_cachedPos (Coord3D) follows m_transform in Thing: 8 + 48 = 0x38.
@@ -214,9 +216,18 @@ void processObject(void* obj, void* draw, double nowMs, double tickMs, double st
 		return;
 	if (!inserted && e->seenGen == g_gen)
 		return; // same object seen twice in one frame
+	uint32_t drawableId = 0;
+	if (draw && readable((char*)draw + kDrawableIdOff, 4))
+		drawableId = *(const uint32_t*)((char*)draw + kDrawableIdOff);
+	// A cached slot whose Object/Drawable address was recycled or that was not
+	// seen in the immediately preceding frame is a new/stale object (e.g.
+	// short-lived ShockWave aura decal or projectile objects): start fresh
+	// instead of interpolating from the dead object's old transform.
+	const bool fresh = inserted || e->drawableId != drawableId ||
+		e->seenGen != g_gen - 1;
 	e->seenGen = g_gen;
-
-	if (inserted)
+	e->drawableId = drawableId;
+	if (fresh)
 	{
 		memcpy(e->prev, mat, 48);
 		memcpy(e->cur, mat, 48);
