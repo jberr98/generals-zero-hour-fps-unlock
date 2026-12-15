@@ -2,7 +2,7 @@
 
 **Languages:** **English** | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
 
-> **Beta release (v0.1.0-beta).** This project was developed with AI assistance.
+> **Beta release (v0.1.1-beta).** This project was developed with AI assistance.
 > It is provided "as is", without warranty of any kind, and you use it at your
 > own risk. Back up your save files before testing. See [DISCLAIMER.md](DISCLAIMER.md).
 
@@ -157,10 +157,10 @@ their exports plus safe degradation of the core outside `Game.dat`.
 Package the release ZIP (core, both connectors, example INI and docs):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v0.1.0-beta
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v0.1.1-beta
 ```
 
-Output: `bin\zh-60fps-v0.1.0-beta.zip`.
+Output: `bin\zh-60fps-v0.1.1-beta.zip`.
 
 ## How it works
 

@@ -1,6 +1,6 @@
 # Builds the single release ZIP (core + connectors + docs).
 param(
-	[string]$Version = 'v0.1.0-beta'
+	[string]$Version = 'v0.1.1-beta'
 )
 $ErrorActionPreference = 'Stop'
 

@@ -5,7 +5,7 @@
 - **Name:** ZH 60 FPS+ (animation/transform decoupling)
 - **Slug / folder:** `zh-60fps`
 - **Goal:** Core DLL (`fps-unlock.dll`) + thin connector DLLs for C&C Generals: Zero Hour that decouple rendering and animations from the fixed 30 Hz logic tick, allowing 240 FPS without speeding up the simulation or breaking mods.
-- **Status:** beta published (`v0.1.0-beta`); continued development (GenTool compatibility next)
+- **Status:** beta published (`v0.1.1-beta`); continued development (GenTool compatibility next)
 - **Created:** 2026-12-14
 
 ## Stack
@@ -67,7 +67,7 @@ zh-60fps/
 | Build | `powershell -File scripts/build.ps1` |
 | Install | `powershell -File scripts/install.ps1 -Yes -Connector dinput8` (or `winmm`) |
 | Test host | `powershell -File scripts/test.ps1` |
-| Package release ZIP | `powershell -File scripts/package.ps1 -Version v0.1.0-beta` |
+| Package release ZIP | `powershell -File scripts/package.ps1 -Version v0.1.1-beta` |
 | Play test | launch `Game.dat` (or Steam) and open `fps-unlock.log` |
 
 ## Conventions
@@ -148,6 +148,7 @@ zh-60fps/
 - 2026-12-15 (beta release): unit build-clock cameo flickered because `GadgetButtonDrawInverseClock` (0x5AC930) sets `PushButtonData::drawClock` and the button draw clears it each frame while `InGameUI::update` ran only on ticks. Hook remembers active clocks, re-applies them every frame in `HookDraw`, and interpolates percent between ticks; pruned per InGameUI tick. Split into `fps-unlock.dll` core + connectors `dinput8.dll` and `winmm.dll` (full 192 named system winmm exports forwarded via naked stubs to System32\winmm.dll; incomplete proxy failed with 0xC0000139 due to mss32/bink imports). Renamed log to `fps-unlock.log`, INI to `fps-unlock.ini` (legacy `zh-60fps.ini` fallback). Published public beta v0.1.0-beta with README EN/ES/PT-BR, DISCLAIMER (AI assistance), MIT LICENSE; docs state GenTool not compatible yet. Beta known issues: some construction animations may still step at 30 Hz; full gameplay play-testing pending; camera lock/shake per-frame; replay camera extra messages.
 - 2026-12-15 (fourth round): terrain trees ran wind sway + toppling/sink/push-aside per rendered frame inside `W3DTreeBuffer::drawTrees` (0x787D90), so trees swayed like strong wind and toppled trees disappeared ~8x fast. Fix: scale `m_curSwayStep` (+0xB68D4, 10 types) by `logicHz/measuredRate` during the call; on non-tick frames snapshot/restore `TTree` motion fields (`m_trees=+0x4E58`, size 0xB4, count +0xB4AD8) and hook `updateTopplingTree` (0x7887D0) to skip non-tick fall integration. Sink frames +0xB0, pushAside +0x38/+0x3C, angular velocity +0x60, state +0x74, accumulation +0x78, matrix +0x80. Unit corpses are NOT affected: `SlowDeathBehavior::update` is a GameLogic update (30 Hz), and `GameClient::update` skips `Drawable::updateDrawable` while `m_frame` is unchanged (`lastFrame == m_frame`), so drawable fades/decal fades run once per tick.
 - 2026-12-15: launching `Game.dat` directly can crash during init (Steam DRM/context); use `steam://rungameid/2732960` for play tests. Direct launch worked earlier but is not reliable.
+- 2026-12-15: `v0.1.0-beta` was published with loose assets; after the tree timing fixes and ZIP packaging it was replaced by `v0.1.1-beta` (single `zh-60fps-v0.1.1-beta.zip`). Keep versions aligned when release assets change.
 
 ## Out of scope
 
