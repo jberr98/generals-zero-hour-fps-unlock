@@ -19,6 +19,29 @@ constexpr uintptr_t kTheDisplay    = 0x6385E8;
 constexpr uintptr_t kTheGlobalData = 0x6381BC;
 constexpr uintptr_t kTheTerrainVisual = 0x63A1A4;      // 0xA3A1A4 - 0x400000
 constexpr uintptr_t kWaterTransparency = 0x63CFE8;     // OVERRIDE<WaterTransparencySetting>
+constexpr uintptr_t kTheParticleSystemManager = 0x639CCC; // 0xA39CCC
+
+// ParticleSystemManager / ParticleSystem / Particle fields (from
+// ParticleSystemManager::update and W3DParticleSystemManager::doParticles).
+constexpr int kParticleSystemListHeadOffset = 0x80;    // std::list sentinel pointer
+constexpr int kParticleLastLogicFrameOffset = 0x94;
+constexpr int kParticleSystemTypeOffset = 0x10;        // ParticleSystemInfo::m_particleType
+constexpr int kParticleSystemFirstOffset = 0x25C;      // m_systemParticlesHead
+constexpr int kParticlePosXOffset = 0x14;
+constexpr int kParticleAngleOffset = 0x30;
+constexpr int kParticleSizeOffset = 0x40;
+constexpr int kParticleNextOffset = 0x118;             // m_systemNext
+constexpr int kParticleSystemPtrOffset = 0x128;        // m_system
+constexpr int kParticlePersonalityOffset = 0x12C;      // m_personality
+constexpr int kParticleCreateTimeOffset = 0x14C;       // m_createTimestamp
+constexpr int kParticleAlphaOffset = 0x150;
+constexpr int kParticleColorOffset = 0x15C;            // RGBColor (3 floats)
+
+// W3DModelDraw / Object offsets (from W3DModelDraw::adjustTransformMtx and
+// doDrawModule disassemblies).
+constexpr int kModelDrawDrawableOffset = 0x0C;
+constexpr int kObjectConstructionPercentOffset = 0x19C;
+constexpr int kLogicFrameOffset = 0x3C;
 
 // GlobalData fields (confirmed in GameEngine::execute / W3DDisplay::draw and
 // the GlobalData INI parse table).
@@ -28,6 +51,10 @@ constexpr int kSoftWaterEdgeOffset = 0x74;             // m_showSoftWaterEdge
 constexpr int kHorizontalScrollSpeedFactorOffset = 0x7D8;
 constexpr int kVerticalScrollSpeedFactorOffset = 0x7DC;
 constexpr int kScrollAmountCutoffOffset = 0x7E0;
+constexpr int kCameraAdjustSpeedOffset = 0x7E4;        // m_cameraAdjustSpeed
+
+// W3DView cached copies (view instance from Display::m_viewList at Display+0x18).
+constexpr int kViewScrollAmountCutoffOffset = 0x490;   // m_scrollAmountCutoff
 
 // WaterTracksRenderSystem / WaterTracksObj fields (from W3DWaterTracks::flush).
 constexpr int kWaterTracksHeadOffset = 0x10;           // m_usedModules

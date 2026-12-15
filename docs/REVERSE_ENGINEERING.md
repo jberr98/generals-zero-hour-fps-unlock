@@ -95,6 +95,13 @@ Tools in `scripts/` (Python + capstone, `pe.py` for VA/offset mapping):
 | `GameWindowTransitionsHandler::update` | String `Data\INI\WindowTransitions.ini` xref → `load` at `0x515340`; the next function `0x5153C0` is `update` (checks `m_drawGroup`/`m_currentGroup` at `+0xC/+0x14`). |
 | `Drawable::calcPhysicsXform` | GlobalData INI table entry `ShowClientPhysics` = `+0x714`; code reading `[GlobalData+0x714]` at `0x470920` is `Drawable::applyPhysicsXform`; it calls `0x470B60` (`calcPhysicsXform`), which switches on locomotor appearance and runs the spring/damper functions. |
 | `Display::draw` / `GameLogic::update` / `TerrainVisual::update` signatures | Taken from their prologues so they can be hooked at DLL load time (see GenTool trap below). |
+| `InGameUI::update` | Ref of `"ControlBar.wnd:MoneyDisplay"` (in the money-display block) and `"MilitarySubtitlesTyping"` static in the subtitle block; function entry `0x50A730` (the preceding `W3DInGameUI::update` virtual slot `+0x10` in the `TheInGameUI` vtable calls it). Signature from its prologue/SEH frame. |
+| `Keyboard::update` / `createStreamMessages` | Runtime vtable dump of `TheKeyboard` (`0xA37A90`): slot `+0x10` -> thunk `0x7AC550` -> `jmp 0x40A620` (`inc dword ptr [ecx+0x160C]` = `m_inputFrame`, then `jmp updateKeys 0x4084A0`); slot `+0x1C` -> `0x408430` (`MSG_RAW_KEY_DOWN/UP` appender using `TheMessageStream=0xA37A94`). |
+| `W3DModelDraw` vtable and fields | Runtime dump of a drawable's first draw module (`Drawable+0xC0` = draw-module array pointer, first entry = `W3DModelDraw*`): primary vtable `0x96A870` (base) / subclass vtables (e.g. `0x96B0A0`); object layout: `+0x08` module data, `+0x0C` drawable, `+0x10` ObjectDrawInterface vptr, `+0x14` `m_curState`, `+0x28/+0x34` `m_weaponRecoilInfoVec[2]`, `+0x50` `m_renderObject`. Primary vtable slot `+0x1C` = `doDrawModule` (base `0x7B2E10`), slot `+0x78` = `adjustTransformMtx` (`0x7B2CD0`). |
+| `W3DModelDraw::handleClientRecoil` | Last call in `W3DModelDraw::doDrawModule` (`0x7B2E10`, call at `0x7B317C`) -> `0x7B3800`; switch on `WeaponRecoilInfo::m_state` (IDLE/RECOIL_START/RECOIL/SETTLE) at `this+0x28` vectors, reads module data `+0x58/+0x5C/+0x60` (`maxRecoil`, `recoilDamping`, `recoilSettle`). |
+| `W3DModelDraw::adjustTransformMtx` construction offset | `0x7B2CD0`: checks `m_curState->m_flags` (`+0x78`) bit 3 (`ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT`), object = `drawable+0x88`, reads `Object+0x19C` = `m_constructionPercent`, height via `GeometryInfo` at `Object+0x88` (call `0x5CFB40`), multiplies by `0.01f` (`0x943EC8`). |
+| `ParticleSystemManager` / `ParticleSystem` / `Particle` | `TheParticleSystemManager = 0xA39CCC` (vtable `0x969268`, slot `+0x10` = `update` at `0x4CEA00`, called from `W3DDisplay::draw` at `0x73E08F`). `update` early-outs unless `[this+0x94] == [TheGameLogic(0xA39B0C)+0x3C]`; `m_allParticleSystemList` sentinel pointer at `this+0x80` (node: next `+0`, value `+8`). `W3DParticleSystemManager::doParticles` at `0x778590`; `ParticleSystem+0x10` = `m_particleType` (2 = DRAWABLE), `+0x25C` = `m_systemParticlesHead`. `Particle`: pos `+0x14/+0x18/+0x1C`, angle `+0x30`, size `+0x40`, `m_systemNext` `+0x118`, alpha `+0x150`, RGB color `+0x15C/+0x160/+0x164`. |
+| Executable build check | PE header of `Game.dat`: `TimeDateStamp=0x67B6D753` (2025-02-20), `SizeOfImage=0x690000`, `CheckSum=0x6471B6`; a different build logs a warning and falls back to signature scan + essential-hook disable. |
 
 Useful scripts:
 
@@ -119,8 +126,12 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
 3. **All hooks are installed at DLL load time by binary signature**, before
    other mods (GenTool's `d3d8.dll`) initialize. If an essential hook
    (`GameEngine::update`, `GameLogic::update`, `Display::draw`,
-   `TerrainVisual::update`) fails, the mod logs it and stays inactive (vanilla
-   behavior) instead of running half-modded.
+   `TerrainVisual::update`, `InGameUI::update`, `Keyboard::update`,
+   `Keyboard::createStreamMessages`) fails, the mod logs it and stays inactive
+   (vanilla behavior) instead of running half-modded. Optional hooks (Sync,
+   WaterTracks flush, transitions, calcPhysicsXform, ParticleSystemManager
+   update, adjustTransformMtx, handleClientRecoil) only disable their own
+   subsystem if they fail.
 3. **Render pacing.** The engine limiter computes `limit = (DWORD)(1000/fps - 1)`
    milliseconds (integer ms, with `timeGetTime` resolution), so `TargetFps=240`
    gave ~328 FPS (3 ms period). In active mode `m_maxFPS` (`GameEngine+0x8`) is
@@ -199,9 +210,52 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
   the client running at render rate there are `rate` messages per second; the
   factors are scaled by `logicHz / measuredRate` (EMA of measured engine
   updates/s) so scroll speed matches 30 Hz while being applied every frame.
-  `m_scrollAmountCutoff` is scaled by the same factor because `W3DView::update`
-  compares the stored scroll amount length against it to decide terrain-follow
-  zoom adjustments.
+  - **Regression trap:** in one refactor the `saveScrollValues` /
+    `restoreScrollValues` calls were accidentally dropped while keeping
+    `updateScrollScale`, so `g_scrollSaved` stayed false, no factor was ever
+    scaled, and right-click drag / keyboard / edge scrolling ran 8x fast. The
+    values are saved on activation (and lazily as soon as `TheGlobalData`
+    exists) and restored on deactivation.
+  - `W3DView` copies `m_scrollAmountCutoff` from GlobalData once in `init()`
+    (view field `+0x490`) and compares it with the per-frame scroll amount in
+    `W3DView::update`; scale that cached field too, plus `m_cameraAdjustSpeed`
+    (`GlobalData+0x7E4`) because `W3DView::update` settles camera zoom per
+    call. GlobalData `+0x7E4` = `CameraAdjustSpeed` (`0x9452A0`), confirmed in
+    the INI parse table.
+- **In-game UI (control bar, diplomacy/briefing/score window) is frame-counted
+  per call.** `InGameUI::update()` runs from `GameClient::update` and calls:
+  - `TheControlBar->update()` -> `AnimateWindowManager::update` (slide-in
+    animations do `curPos.x += vel.x` per call), `ControlBarSchemeManager::
+    update` (`ControlBarSchemeAnimation::m_currentFrame++` for `SLIDE_RIGHT`),
+    `ControlBar::updateRadarAttackGlow` (frame countdown per call).
+  - `m_windowLayouts` -> `Diplomacy` window layout update (`updateFunc` runs
+    its own `AnimateWindowManager`, used for the in-game scoreboard/diplomacy
+    panel and the single-player briefing transcript).
+  - Keyboard camera rotation/zoom (`setAngle` +/- `m_keyboardCameraRotateSpeed`,
+    `zoomIn`/`zoomOut` per call).
+  Fix: hook `InGameUI::update` (`0x50A730`) and run it only on logic ticks.
+  The building placement ghost is updated in `W3DInGameUI::preDraw()` during
+  the draw (not in `InGameUI::update`), so it stays smooth. This restores
+  vanilla 30 Hz behavior for the whole in-game UI.
+- **Keyboard auto-repeat is counted in input frames.** `Keyboard::update()`
+  does `m_inputFrame++` (`this+0x160C`) and `updateKeys()`; `checkKeyRepeat`
+  repeats a held key once `m_inputFrame - sequence > KEY_REPEAT_DELAY` (10),
+  then every frame. `createStreamMessages()` emits `MSG_RAW_KEY_DOWN/UP` from
+  `m_keys`. Run both hooks only on logic ticks while active; `createStream-
+  Messages` must be skipped together with `update`, otherwise it re-emits the
+  previous tick's keys every frame. Mouse input stays per-frame (smooth).
+- **Weapon recoil is per draw.** `W3DModelDraw::handleClientRecoil()`
+  (`0x7B3800`) integrates `m_shift += m_recoilRate`, damping and settle on
+  every `doDrawModule`. Hook it to run only on logic ticks (`g_tickThisUpdate`);
+  `Capture_Bone`/`Control_Bone` and muzzle-flash visibility persist between
+  runs. Base `W3DModelDraw::doDrawModule` (`0x7B2E10`) calls it at `0x7B317C`.
+- **Building construction rise is per logic tick.** `W3DModelDraw::adjust-
+  TransformMtx` (`0x7B2CD0`) translates the model by
+  `-height + height * pct / 100`, reading `Object::m_constructionPercent`
+  (`Object+0x19C`). Hook it: keep a per-object cache (`prev`/`cur` percent +
+  tick time), temporarily write the interpolated percent into the object field
+  around the original call and restore it immediately. Jumps > 35% snap (new
+  object at reused address / map load).
 - **`TheTerrainVisual` uses multiple inheritance.** Its `UPDATE` virtual is in
   the vtable at `[object+4]`, not `[object]`. Hooking `[object]` slot 4 lands
   on an unrelated function (`0x7AB2C0`), leaving water untouched.
@@ -221,13 +275,30 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
      33 ms × 30 Hz). Only do this when the original will not early-return
      (`TheGlobalData->m_showSoftWaterEdge` (`+0x74`) and
      `TheWaterTransparency->m_transparentWaterDepth` (`+0xC`) non-zero).
-- **Particles are logic-frame gated.** `ParticleSystemManager::update()` returns
-  immediately if `TheGameLogic->getFrame()` has not changed, so explosion dirt
-  and particle effects simulate at 30 Hz. This is a known limitation (not
-  fixed; would need a separate time-scaled particle update).
-- **Keyboard auto-repeat** is counted with `Keyboard::m_inputFrame++` per
-  `Keyboard::UPDATE()`, so holding a key repeats faster while the client runs
-  at render rate. Known limitation.
+- **Particles simulate at 30 Hz but are interpolated for rendering.**
+  `ParticleSystemManager::update()` (`0x4CEA00`) returns immediately if
+  `TheGameLogic->getFrame()` (`[TheGameLogic+0x3C]`) has not changed; it runs
+  the 30 Hz particle step inside `W3DDisplay::draw` (before scene rendering).
+  The simulation is left untouched (deterministic, vanilla speed). Hook
+  `ParticleSystemManager::update`: before the original step insert every live
+  particle's state into a hash table, then iterate the post-step list and
+  build a compact `ParticleLive` array with prev/cur + `g_tickTimeMs`. The
+  per-frame pass over that array blends the render-visible fields (position,
+  size, angle, alpha, RGB); `HookDraw` applies the blend before `Display::draw`
+  (non-update frames) and restores the current values after drawing. On the
+  update frame the hook restores any prior blend before simulating, then
+  patches immediately after the step (particles are rendered later in the same
+  draw). Only systems with `m_particleType != 2` (DRAWABLE) are touched. New
+  particles appear at their spawn state on their first frame.
+  - **Trap: Particle memory-pool address reuse.** Particles are allocated from
+    a pool, so within one simulation step a dying particle's address is often
+    immediately reused by a newly emitted one. Matching survivors by pointer
+    alone interpolated new particles from an unrelated old particle's
+    position/color/size, producing obvious visual artifacts (stray streaks,
+    warped/flickering explosion, fire and smoke particles). Match identity
+    with `(m_system +0x128, m_personality +0x12C, m_createTimestamp +0x14C)`;
+    if any differ (or the position jumps > 400 units), treat it as a new
+    particle with `prev = cur` (no blend for that tick).
 - **Shell UI is already self-throttled.** `Shell::update()` runs window
   updates/animations at 30 Hz using `timeGetTime()`, and window transition
   animations (`ProcessAnimateWindow`) are time-based, so they are not affected
@@ -243,12 +314,14 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
   false) makes `LookAtXlat` append a `MSG_SET_REPLAY_CAMERA` on every
   `MSG_FRAME_TICK`; at high update rates that means extra replay camera
   entries if the user enabled that option.
-- **Other per-draw client effects (not fixed):**
-  - `W3DModelDraw::handleClientRecoil()` advances weapon recoil
-    (`m_shift += recoilRate`, damping, settle) once per draw and assumes it is
-    called every frame; at 240 Hz recoil runs 8x faster.
+- **Other client effects:**
   - `W3DModelDraw::handleClientTurretPositioning()` reads the turret angle from
     logic (30 Hz) and is fine.
+  - Camera lock follow (`followFactor += 0.05` per `W3DView::update`) and
+    camera shake damping (`m_shakeIntensity *= 0.75` per update) are still
+    per-call and therefore faster at high FPS (not reported, not fixed).
+  - `m_saveCameraInReplay` can still append extra replay camera messages per
+    frame tick.
 - **GenTool coexistence.** GenTool v8.9 ships a `d3d8.dll` proxy (3.8 MB) in
   the game folder:
   - When hooks were installed lazily on the first engine update,
@@ -270,11 +343,13 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
 ## 6. Verification notes
 
 - `zh-60fps.log` (next to the exe) prints every 2 s:
-  `loop: updates/s, logic ticks/s, draws/s, active, animMs, paused, interp=tracked/blended, rate`.
+  `loop: updates/s, logic ticks/s, draws/s, active, animMs, paused, interp=tracked/blended, parts=tracked/blended, rate`.
   Expected active values without another limiter: ~230-240 updates/s (the
   shell map with ~445 objects can dip to ~190 at 4K), 30.0 logic ticks/s, same
   draws/s, `animMs` advancing in real time, `interp` hundreds tracked / dozens
-  to ~120 blended in the shell map.
+  to ~120 blended in the shell map. `parts` shows live particle count and how
+  many were blended on the last frame (0/0 in the shell map if it has no
+  particle effects).
 - The release build has no `-nologo`; the intro movies play for roughly two
   minutes before the shell map loads (loading happens synchronously and shows
   up as a multi-second hitch in the log). Plan test runs accordingly.

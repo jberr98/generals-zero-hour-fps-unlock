@@ -89,12 +89,12 @@ zh-60fps/
 - [x] Optional INI config (FPS cap and toggles)
 - [x] Reverse engineering notes documented (`docs/REVERSE_ENGINEERING.md`)
 - [ ] Verify skirmish, campaign and challenge mode in real play
-- [ ] Building construction animation at 30 Hz (likely `m_constructionPercent` with `ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT`) — offset not located yet
-- [ ] Particle effects at 30 Hz (`ParticleSystemManager::update` is gated by logic frame)
-- [ ] Weapon recoil per draw (`W3DModelDraw::handleClientRecoil`)
-- [ ] Keyboard auto-repeat compensation (currently repeats faster at high update rate)
+- [x] Building construction animation at 30 Hz (`m_constructionPercent` interpolation in `adjustTransformMtx`)
+- [x] Particle effects at 30 Hz (`ParticleSystemManager::update` gated by logic frame; 30 Hz simulation + render interpolation)
+- [x] Weapon recoil per draw (`W3DModelDraw::handleClientRecoil` tick-only)
+- [x] Keyboard auto-repeat compensation (`Keyboard::update` + `createStreamMessages` tick-only)
 - [x] GenTool coexistence (hooks at load by signature, auto-disable on failure, low-rate note)
-- [ ] Executable version detection
+- [x] Executable version detection (PE timestamp/size/checksum check with warning fallback)
 - [ ] Push to GitHub (remote pending)
 
 ## Decisions and notes
@@ -125,6 +125,14 @@ zh-60fps/
 - 2026-12-15 (second round): menus still fast → `GameWindowTransitionsHandler::update` (0x5153C0) advances `TransitionGroup::m_currentFrame++` per call; hook runs it only on logic ticks. Intro camera now smooth and correct speed: `W3DView::updateCameraMovements` runs every frame; `TheW3DFrameLengthInMsec` = real frame delta while active; frame-counted rotate/pitch/zoom moves already in progress on activation are rescaled (`rescaleViewCameraAnimations`, offsets zoom +0x114/+0x118/+0x134, pitch +0xEC/+0xF0/+0x110, rotate +0xB8/+0xBC/+0xC8/+0xE8). Vehicle wobble ("radar van") was per-draw client physics: `Drawable::calcPhysicsXform` (0x470B60, found via `ShowClientPhysics` GlobalData offset 0x714 → `applyPhysicsXform` 0x470920) now runs on logic ticks only, with a per-drawable `PhysicsXformInfo` (4 floats) cache reused on intermediate frames.
 - 2026-12-15: GenTool (`d3d8.dll` in game folder) coexistence. Hooks installed lazily at first update failed with MinHook status 10 (`MH_ERROR_MEMORY_PROTECT`) for Display::draw, GameLogic::update and TerrainVisual::update; half-active mode caused black screen (logic ran 8x). Fix: all hooks installed at DLL load by signature (essential: GameEngine::update, GameLogic::update, Display::draw, TerrainVisual::update; optional: Sync, WaterTracks flush, transitions, calcPhysics). If an essential hook fails, active mode stays off (`g_hooksFailed`) and the failure is logged once with MH status + target bytes; no retry loop. Tested with GenTool's d3d8.dll: all hooks install, game stable at ~30 FPS (GenTool's own FPS limiter caps it; raise/disable FPS Limit in its Insert menu for 240 FPS), `note: update rate ... below TargetFps` logged once. Without GenTool: 240 updates/s + 30.0 ticks/s before shell, ~230 in shell (445 tracked, ~70-120 blended), stable for 165 s.
 - 2026-12-15: release build has no `-nologo`; intro movies take ~2 minutes before shell map loads. `Options.ini` observed with `ShowSoftWaterEdge = no` (water flush early-out guard required).
+- 2026-12-15 (third round): in-game accelerated UI + RMB scroll fixes + pending items:
+  - RMB scroll too fast: the earlier refactor silently dropped `saveScrollValues`/`restoreScrollValues` calls, so scroll factors were never scaled (8x scroll). Restored on activation/deactivation + lazy save when GlobalData appears. Also scale `W3DView` cached `m_scrollAmountCutoff` (`view+0x490`) and `GlobalData+0x7E4` (`CameraAdjustSpeed`).
+  - In-game UI accelerated: `InGameUI::update` (`0x50A730`) runs per frame from `GameClient::update` and drives `AnimateWindowManager` slide counters (control bar slide-in), `ControlBarScheme` animations, radar glow, Diplomacy/score/briefing window slides, keyboard camera rotate/zoom. Hooked essential and tick-only. Building placement ghost stays smooth because it is in `W3DInGameUI::preDraw()` during draw.
+  - Keyboard auto-repeat: hook `Keyboard::update` (`0x40A620`, `m_inputFrame` at `+0x160C`) and `Keyboard::createStreamMessages` (`0x408430`) essential + tick-only; skipping stream messages too avoids re-emitting the last tick's keys every frame.
+  - Weapon recoil: hook `W3DModelDraw::handleClientRecoil` (`0x7B3800`, called from base `doDrawModule` `0x7B2E10` at `0x7B317C`) tick-only.
+  - Construction rise: hook `W3DModelDraw::adjustTransformMtx` (`0x7B2CD0`, vtable slot `+0x78`); construction block checks `m_curState+0x78` bit 3, object = drawable+0x88, `m_constructionPercent` = `Object+0x19C`; temp-interpolate object field around original call, restore after, snap on jumps > 35%.
+  - Particles: `TheParticleSystemManager=0xA39CCC`, `ParticleSystemManager::update=0x4CEA00` (slot +0x10; early-out `[this+0x94]` vs `[TheGameLogic+0x3C]`), list sentinel `+0x80` (node next +0, value +8), system first particle `+0x25C`, particleType `+0x10` (2=DRAWABLE), Particle fields pos `+0x14/+0x18/+0x1C`, angle `+0x30`, size `+0x40`, next `+0x118`, system `+0x128`, personality `+0x12C`, createTimestamp `+0x14C`, alpha `+0x150`, RGB `+0x15C/+0x160/+0x164`. Hook snapshots prev/cur around the 30 Hz step into a compact live array and blends render fields in `HookDraw` (applied before draw, restored after; restore before simulation on update frames). **Trap:** Particle pool reuses addresses within a step; match identity by system+personality+createTimestamp (else prev=cur) and snap jumps > 400 units, otherwise new explosion/fire/smoke particles get interpolated from unrelated dead ones (stray/warped visual bugs). No VirtualQuery per particle in hot path (caused 15-30 FPS). Log prints `parts=tracked/blended`.
+  - Version detection: PE check `TimeDateStamp=0x67B6D753`, `SizeOfImage=0x690000`, `CheckSum=0x6471B6`; unknown builds log a warning and rely on signatures/essential-hook auto-disable.
 
 ## Out of scope
 

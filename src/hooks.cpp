@@ -85,6 +85,48 @@ const char* kTransitionsUpdateSig =
 const char* kCalcPhysicsXformSig =
 	"53 55 8B E9 8B 85 88 00 00 00 85 C0 56 57 74 08 8B 80 7C 01 00 00 EB 02 33 C0";
 
+// InGameUI::update(): per-frame game UI update. It runs the control bar
+// animations (AnimateWindowManager slide counters, ControlBarScheme frame
+// counters, radar glow), the diplomacy/score/briefing window layout slides and
+// the keyboard camera rotate/zoom. All of those assume a 30 Hz update, so run
+// InGameUI::update once per logic tick. The building placement ghost is updated
+// in preDraw() during the draw, not here, so it stays smooth.
+const char* kInGameUIUpdateSig =
+	"55 8B EC 6A FF 68 ? ? ? ? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 "
+	"83 EC 30 53 56 8B F1 8B 8E 84 17 00 00 85 C9 57";
+
+// Keyboard::update() increments m_inputFrame (at this+0x160c) and tail-calls
+// updateKeys(); Keyboard::createStreamMessages() emits MSG_RAW_KEY_DOWN/UP
+// from m_keys. Both are per client update; key auto-repeat is counted in
+// m_inputFrame frames (KEY_REPEAT_DELAY=10, then every frame). Run both only
+// on logic ticks while active so key repeat and input timing match vanilla.
+// createStreamMessages must be skipped together with update, otherwise it
+// would re-emit the previous tick's keys every frame.
+const char* kKeyboardUpdateSig =
+	"FF 81 0C 16 00 00 E9 ? ? ? ?";
+const char* kKeyboardStreamSig =
+	"8B C1 8B 0D ? ? ? ? 85 C9 56 57 74 5D 8D 70 0C 8A 06 33 FF 84 C0";
+
+// W3DModelDraw::handleClientRecoil(): per-draw weapon recoil integration
+// (m_shift += rate, damping, settle, bone control). Runs on logic ticks only.
+const char* kHandleRecoilSig =
+	"83 EC 4C 8B 41 08 8B 51 14 89 44 24 08 F6 82 03 01 00 00 08 "
+	"89 4C 24 00 0F 84 ? ? ? ? 53 55 56 57 33 ED";
+
+// W3DModelDraw::adjustTransformMtx(Matrix3D&): applies model offsets and the
+// construction-percent Z translation. Hooked to interpolate the construction
+// percent read from the object between logic ticks.
+const char* kAdjustTransformSig =
+	"83 EC 3C 53 55 8B E9 8B 5D 0C 56 8B 75 08 8B 46 3C 85 C0 57 "
+	"8B 7C 24 50 0F 84 ? ? ? ? 8A 48 04";
+
+// ParticleSystemManager::update(): early-outs unless TheGameLogic frame
+// changed; runs one 30 Hz particle simulation step. Hooked to snapshot
+// particle states before/after the step and interpolate rendering.
+const char* kParticleManagerUpdateSig =
+	"A1 ? ? ? ? 8B 40 3C 55 8B E9 39 85 94 00 00 00 57 74 ? "
+	"89 85 94 00 00 00 8B 85 80 00 00 00 8B 38 3B F8";
+
 using FnThiscall = void(__fastcall*)(void* self, void* edx);
 
 uintptr_t g_base = 0;
@@ -106,10 +148,81 @@ double g_waveAccum = 0.0;
 double g_waveLastMs = 0.0;
 bool g_waveClockValid = false;
 
-// UI transitions (frame-counted per update: run on logic ticks only).
+// UI transitions and in-game UI (frame-counted per update: run on logic ticks
+// only). InGameUI::update is essential: running it per frame accelerates the
+// control bar slide/scheme animations, diplomacy/score/briefing slides and
+// keyboard camera controls.
 using TransitionsFn = void(__fastcall*)(void* self, void* edx);
 TransitionsFn g_origTransitionsUpdate = nullptr;
 bool g_transitionsHooked = false;
+TransitionsFn g_origInGameUIUpdate = nullptr;
+bool g_inGameUIHooked = false;
+
+// Keyboard input (frame-counted key repeat: run on logic ticks only).
+using KeyboardFn = void(__fastcall*)(void* self, void* edx);
+KeyboardFn g_origKeyboardUpdate = nullptr;
+KeyboardFn g_origKeyboardStream = nullptr;
+
+// Weapon recoil and construction-percent model offset.
+using RecoilFn = void(__fastcall*)(void* self, void* edx);
+RecoilFn g_origHandleRecoil = nullptr;
+using AdjustTransformFn = void(__fastcall*)(void* self, void* edx, void* mtx);
+AdjustTransformFn g_origAdjustTransform = nullptr;
+
+struct BuildCacheEntry
+{
+	void* obj;
+	float prev;
+	float cur;
+	double changeMs;
+	bool valid;
+};
+constexpr int kBuildSlots = 4096;
+BuildCacheEntry g_buildCache[kBuildSlots];
+int g_buildBlended = 0;
+double g_drawNowMs = 0.0;
+
+// Particle interpolation between logic steps (rendering-only; simulation stays
+// at 30 Hz inside ParticleSystemManager::update). A compact live array is
+// rebuilt on each particle step; intermediate frames just iterate it, so the
+// per-frame cost is one linear pass with no hash lookups.
+struct ParticleState
+{
+	float px, py, pz;
+	float size;
+	float angle;
+	float alpha;
+	float r, g, b;
+};
+struct ParticleId
+{
+	uint32_t system;
+	uint32_t personality;
+	uint32_t createTs;
+};
+struct ParticleHashEntry
+{
+	void* p;
+	ParticleId id;
+	ParticleState state;
+};
+struct ParticleLive
+{
+	void* p;
+	ParticleState prev;
+	ParticleState cur;
+	double changeMs;
+	bool dirty;
+};
+constexpr int kParticleSlots = 4096;
+ParticleHashEntry g_particleHash[kParticleSlots];
+ParticleLive g_particleLive[kParticleSlots];
+int g_particleLiveCount = 0;
+int g_particleTracked = 0;
+int g_particleBlended = 0;
+uint32_t g_particlePatchFrame = 0;
+using ParticleMgrUpdateFn = void(__fastcall*)(void* self, void* edx);
+ParticleMgrUpdateFn g_origParticleManagerUpdate = nullptr;
 
 // If any required hook cannot be installed (e.g. another mod already patched
 // the same function), active mode is disabled so the game stays vanilla
@@ -160,6 +273,9 @@ bool g_scrollSaved = false;
 float g_vanillaHScroll = 1.0f;
 float g_vanillaVScroll = 1.0f;
 float g_vanillaScrollCutoff = 10.0f;
+float g_vanillaCameraAdjust = 1.0f;
+bool g_viewCutoffSaved = false;
+float g_vanillaViewCutoff = 10.0f;
 double g_measuredRate = 0.0;
 uint64_t g_rateCount = 0;
 DWORD g_rateWindowStart = 0;
@@ -192,6 +308,371 @@ void* readGlobal(uintptr_t rva)
 double qpcToMs(const LARGE_INTEGER& t)
 {
 	return (double)t.QuadPart * 1000.0 / (double)g_qpcFreq.QuadPart;
+}
+
+// ---------------------------------------------------------------------------
+// Construction-percent interpolation cache (W3DModelDraw::adjustTransformMtx)
+// ---------------------------------------------------------------------------
+void buildCacheReset()
+{
+	memset(g_buildCache, 0, sizeof(g_buildCache));
+	g_buildBlended = 0;
+}
+
+BuildCacheEntry* buildFind(void* obj, bool create)
+{
+	uint32_t idx = (uint32_t)(((uintptr_t)obj >> 4) * 2654435761u) & (kBuildSlots - 1);
+	for (int i = 0; i < kBuildSlots; i++)
+	{
+		BuildCacheEntry& e = g_buildCache[idx];
+		if (e.obj == obj)
+			return &e;
+		if (e.obj == nullptr)
+		{
+			if (!create)
+				return nullptr;
+			memset(&e, 0, sizeof(e));
+			e.obj = obj;
+			return &e;
+		}
+		idx = (idx + 1) & (kBuildSlots - 1);
+	}
+	return nullptr;
+}
+
+// ---------------------------------------------------------------------------
+// Particle interpolation: ParticleSystemManager::update() runs one 30 Hz
+// simulation step. Snapshot each particle before/after that step and blend
+// the render-visible fields (pos, size, angle, alpha, RGB) between steps.
+// ---------------------------------------------------------------------------
+// Hot path: pointers come from the live engine particle list (single-threaded
+// between updates), so no per-field VirtualQuery here. Callers validate list
+// roots once and guard iteration counts.
+bool particleReadState(void* p, ParticleState& s)
+{
+	if (!p)
+		return false;
+	const char* b = (const char*)p;
+	s.px = *(const float*)(b + cfg::kParticlePosXOffset);
+	s.py = *(const float*)(b + cfg::kParticlePosXOffset + 4);
+	s.pz = *(const float*)(b + cfg::kParticlePosXOffset + 8);
+	s.size = *(const float*)(b + cfg::kParticleSizeOffset);
+	s.angle = *(const float*)(b + cfg::kParticleAngleOffset);
+	s.alpha = *(const float*)(b + cfg::kParticleAlphaOffset);
+	s.r = *(const float*)(b + cfg::kParticleColorOffset);
+	s.g = *(const float*)(b + cfg::kParticleColorOffset + 4);
+	s.b = *(const float*)(b + cfg::kParticleColorOffset + 8);
+	return true;
+}
+
+// Particle memory pool reuses freed Particle addresses aggressively, so a
+// pointer alone cannot tell a survivor from a particle spawned in the same
+// update. Identity = owning system + per-system personality + creation frame.
+void particleReadId(void* p, ParticleId& id)
+{
+	const char* b = (const char*)p;
+	id.system = *(const uint32_t*)(b + cfg::kParticleSystemPtrOffset);
+	id.personality = *(const uint32_t*)(b + cfg::kParticlePersonalityOffset);
+	id.createTs = *(const uint32_t*)(b + cfg::kParticleCreateTimeOffset);
+}
+
+bool particleIdEqual(const ParticleId& a, const ParticleId& b)
+{
+	return a.system == b.system && a.personality == b.personality && a.createTs == b.createTs;
+}
+
+void particleWriteState(void* p, const ParticleState& s)
+{
+	if (!p)
+		return;
+	char* b = (char*)p;
+	*(float*)(b + cfg::kParticlePosXOffset) = s.px;
+	*(float*)(b + cfg::kParticlePosXOffset + 4) = s.py;
+	*(float*)(b + cfg::kParticlePosXOffset + 8) = s.pz;
+	*(float*)(b + cfg::kParticleSizeOffset) = s.size;
+	*(float*)(b + cfg::kParticleAngleOffset) = s.angle;
+	*(float*)(b + cfg::kParticleAlphaOffset) = s.alpha;
+	*(float*)(b + cfg::kParticleColorOffset) = s.r;
+	*(float*)(b + cfg::kParticleColorOffset + 4) = s.g;
+	*(float*)(b + cfg::kParticleColorOffset + 8) = s.b;
+}
+
+ParticleState particleLerp(const ParticleState& a, const ParticleState& b, float t)
+{
+	ParticleState o;
+	o.px = a.px + (b.px - a.px) * t;
+	o.py = a.py + (b.py - a.py) * t;
+	o.pz = a.pz + (b.pz - a.pz) * t;
+	o.size = a.size + (b.size - a.size) * t;
+	o.angle = a.angle + (b.angle - a.angle) * t;
+	o.alpha = a.alpha + (b.alpha - a.alpha) * t;
+	o.r = a.r + (b.r - a.r) * t;
+	o.g = a.g + (b.g - a.g) * t;
+	o.b = a.b + (b.b - a.b) * t;
+	return o;
+}
+
+bool particleStateDiffers(const ParticleState& a, const ParticleState& b)
+{
+	return memcmp(&a, &b, sizeof(ParticleState)) != 0;
+}
+
+template <typename Fn>
+void forEachParticle(void* mgr, Fn&& fn)
+{
+	if (!mgr || !isReadable((char*)mgr + cfg::kParticleSystemListHeadOffset, 4))
+		return;
+	void* sentinel = *(void**)((char*)mgr + cfg::kParticleSystemListHeadOffset);
+	if (!sentinel || !isReadable(sentinel, 8))
+		return;
+	void* node = *(void**)sentinel;
+	int sysGuard = 0;
+	while (node && node != sentinel && sysGuard++ < 8192)
+	{
+		void* sys = *(void**)((char*)node + 8);
+		node = *(void**)node;
+		if (!sys)
+			continue;
+		// Skip drawable-based particle systems (their particles are not drawn by
+		// W3DParticleSystemManager::doParticles).
+		if (*(const int*)((const char*)sys + cfg::kParticleSystemTypeOffset) == 2)
+			continue;
+		void* p = *(void**)((char*)sys + cfg::kParticleSystemFirstOffset);
+		int pGuard = 0;
+		while (p && pGuard++ < 20000)
+		{
+			void* next = *(void**)((char*)p + cfg::kParticleNextOffset);
+			ParticleState st;
+			if (particleReadState(p, st))
+				fn(p, st);
+			p = next;
+		}
+	}
+}
+
+ParticleHashEntry* particleHashFind(void* p, bool insert)
+{
+	uint32_t idx = (uint32_t)(((uintptr_t)p >> 4) * 2654435761u) & (kParticleSlots - 1);
+	for (int i = 0; i < kParticleSlots; i++)
+	{
+		ParticleHashEntry& e = g_particleHash[idx];
+		if (e.p == p)
+			return &e;
+		if (e.p == nullptr)
+		{
+			if (!insert)
+				return nullptr;
+			e.p = p;
+			return &e;
+		}
+		idx = (idx + 1) & (kParticleSlots - 1);
+	}
+	return nullptr;
+}
+
+void particleRestore()
+{
+	for (int i = 0; i < g_particleLiveCount; i++)
+	{
+		ParticleLive& lp = g_particleLive[i];
+		if (!lp.dirty)
+			continue;
+		particleWriteState(lp.p, lp.cur);
+		lp.dirty = false;
+	}
+}
+
+void particleInterpReset()
+{
+	memset(g_particleLive, 0, sizeof(g_particleLive));
+	memset(g_particleHash, 0, sizeof(g_particleHash));
+	g_particleLiveCount = 0;
+	g_particleTracked = 0;
+	g_particleBlended = 0;
+	g_particlePatchFrame = 0;
+}
+
+void particleInterpApply(double nowMs, double stepMs)
+{
+	g_particleBlended = 0;
+	for (int i = 0; i < g_particleLiveCount; i++)
+	{
+		ParticleLive& lp = g_particleLive[i];
+		if (lp.dirty)
+			continue;
+		if (!particleStateDiffers(lp.prev, lp.cur))
+			continue;
+		double alpha = (nowMs - lp.changeMs) / stepMs;
+		if (!(alpha > 0.0))
+			alpha = 0.0;
+		if (alpha >= 1.0)
+			continue;
+		particleWriteState(lp.p, particleLerp(lp.prev, lp.cur, (float)alpha));
+		lp.dirty = true;
+		g_particleBlended++;
+	}
+}
+
+void __fastcall HookParticleManagerUpdate(void* self, void* edx)
+{
+	if (g_activeState != 1)
+	{
+		g_origParticleManagerUpdate(self, edx);
+		return;
+	}
+	// The original early-outs unless TheGameLogic frame changed.
+	void* logic = readGlobal(cfg::kTheGameLogic);
+	bool willUpdate = false;
+	if (logic && isReadable((char*)logic + cfg::kLogicFrameOffset, 4) &&
+		self && isReadable((char*)self + cfg::kParticleLastLogicFrameOffset, 4))
+	{
+		willUpdate = *(const unsigned*)((char*)self + cfg::kParticleLastLogicFrameOffset) !=
+			*(const unsigned*)((char*)logic + cfg::kLogicFrameOffset);
+	}
+	if (!willUpdate)
+	{
+		g_origParticleManagerUpdate(self, edx);
+		return;
+	}
+
+	// Restore any interpolated fields before the simulation reads/writes them.
+	particleRestore();
+
+	memset(g_particleHash, 0, sizeof(g_particleHash));
+	forEachParticle(self, [&](void* p, const ParticleState& st) {
+		ParticleHashEntry* h = particleHashFind(p, true);
+		if (h)
+		{
+			particleReadId(p, h->id);
+			h->state = st;
+		}
+	});
+
+	g_origParticleManagerUpdate(self, edx);
+
+	const double stepMs = 1000.0 / (double)g_opt.logicHz;
+	const double changeMs = g_tickClockValid ? g_tickTimeMs : g_drawNowMs;
+	double alpha = (g_drawNowMs - changeMs) / stepMs;
+	if (!(alpha > 0.0))
+		alpha = 0.0;
+	if (alpha > 1.0)
+		alpha = 1.0;
+	g_particleLiveCount = 0;
+	g_particleBlended = 0;
+
+	forEachParticle(self, [&](void* p, const ParticleState& st) {
+		if (g_particleLiveCount >= kParticleSlots)
+			return;
+		ParticleLive& lp = g_particleLive[g_particleLiveCount++];
+		lp.p = p;
+		lp.cur = st;
+		lp.changeMs = changeMs;
+		lp.dirty = false;
+		ParticleHashEntry* h = particleHashFind(p, false);
+		bool sameParticle = false;
+		if (h)
+		{
+			ParticleId id;
+			particleReadId(p, id);
+			sameParticle = particleIdEqual(h->id, id);
+		}
+		lp.prev = sameParticle ? h->state : st;
+		// Defensive: never interpolate across a teleport/state jump.
+		if (sameParticle)
+		{
+			const float dx = lp.cur.px - lp.prev.px;
+			const float dy = lp.cur.py - lp.prev.py;
+			const float dz = lp.cur.pz - lp.prev.pz;
+			if (dx * dx + dy * dy + dz * dz > 400.0f * 400.0f)
+				lp.prev = lp.cur;
+		}
+		if (alpha < 1.0 && particleStateDiffers(lp.prev, lp.cur))
+		{
+			particleWriteState(p, particleLerp(lp.prev, lp.cur, (float)alpha));
+			lp.dirty = true;
+			g_particleBlended++;
+		}
+	});
+	g_particleTracked = g_particleLiveCount;
+}
+
+// ---------------------------------------------------------------------------
+// Construction-percent interpolation and weapon recoil hooks
+// ---------------------------------------------------------------------------
+void __fastcall HookAdjustTransform(void* self, void* edx, void* mtx)
+{
+	void* obj = nullptr;
+	float livePct = 0.0f;
+	bool patched = false;
+	if (g_activeState == 1 && self && isReadable((char*)self + cfg::kModelDrawDrawableOffset, 4))
+	{
+		void* drawable = *(void**)((char*)self + cfg::kModelDrawDrawableOffset);
+		if (drawable && isReadable((char*)drawable + 0x88, 4))
+		{
+			obj = *(void**)((char*)drawable + 0x88);
+			if (obj && isReadable((char*)obj + cfg::kObjectConstructionPercentOffset, 4))
+				livePct = *(float*)((char*)obj + cfg::kObjectConstructionPercentOffset);
+		}
+	}
+
+	if (obj && livePct == livePct)
+	{
+		BuildCacheEntry* e = buildFind(obj, true);
+		if (e)
+		{
+			if (!e->valid)
+			{
+				e->prev = livePct;
+				e->cur = livePct;
+				e->changeMs = g_tickClockValid ? g_tickTimeMs : g_drawNowMs;
+				e->valid = true;
+			}
+			else if (livePct != e->cur)
+			{
+				float diff = livePct - e->cur;
+				if (diff < 0.0f)
+					diff = -diff;
+				if (diff > 35.0f)
+				{
+					// New object at the same address, load, etc.: snap.
+					e->prev = livePct;
+					e->cur = livePct;
+				}
+				else
+				{
+					e->prev = e->cur;
+					e->cur = livePct;
+				}
+				e->changeMs = g_tickClockValid ? g_tickTimeMs : g_drawNowMs;
+			}
+			if (e->prev != e->cur)
+			{
+				const double stepMs = 1000.0 / (double)g_opt.logicHz;
+				double alpha = (g_drawNowMs - e->changeMs) / stepMs;
+				if (!(alpha > 0.0))
+					alpha = 0.0;
+				if (alpha < 1.0)
+				{
+					float interp = e->prev + (e->cur - e->prev) * (float)alpha;
+					*(float*)((char*)obj + cfg::kObjectConstructionPercentOffset) = interp;
+					patched = true;
+					g_buildBlended++;
+				}
+			}
+		}
+	}
+
+	g_origAdjustTransform(self, edx, mtx);
+
+	if (patched)
+		*(float*)((char*)obj + cfg::kObjectConstructionPercentOffset) = livePct;
+}
+
+void __fastcall HookHandleRecoil(void* self, void* edx)
+{
+	if (g_activeState == 1 && !g_tickThisUpdate)
+		return;
+	g_origHandleRecoil(self, edx);
 }
 
 void logHookFailure(const char* name, void* target, MH_STATUS st)
@@ -232,16 +713,28 @@ void reportLoop()
 		}
 	}
 
-	logLine("loop: %.1f updates/s, %.1f logic ticks/s, %.1f draws/s, active=%d, animMs=%.0f, paused=%d, interp=%d/%d, rate=%.1f",
+	logLine("loop: %.1f updates/s, %.1f logic ticks/s, %.1f draws/s, active=%d, animMs=%.0f, paused=%d, interp=%d/%d, parts=%d/%d, rate=%.1f",
 		updatesPerSec,
 		g_logicTicks * 1000.0 / elapsed, g_syncCalls * 1000.0 / elapsed,
 		g_activeState, g_animTimeMs, g_dbgPaused,
-		interp::trackedCount(), interp::blendedLastFrame(), g_measuredRate);
+		interp::trackedCount(), interp::blendedLastFrame(),
+		g_particleTracked, g_particleBlended, g_measuredRate);
 
 	g_engineCalls = 0;
 	g_logicTicks = 0;
 	g_syncCalls = 0;
 	g_lastReport = now;
+}
+
+void* currentView()
+{
+	void* display = readGlobal(cfg::kTheDisplay);
+	if (!display || !isReadable((char*)display + 0x1C, 4))
+		return nullptr;
+	void* view = *(void**)((char*)display + 0x18);
+	if (!view || !isReadable((char*)view + cfg::kViewScrollAmountCutoffOffset, 4))
+		return nullptr;
+	return view;
 }
 
 void saveScrollValues(char* gd)
@@ -251,6 +744,12 @@ void saveScrollValues(char* gd)
 	g_vanillaHScroll = *(float*)(gd + cfg::kHorizontalScrollSpeedFactorOffset);
 	g_vanillaVScroll = *(float*)(gd + cfg::kVerticalScrollSpeedFactorOffset);
 	g_vanillaScrollCutoff = *(float*)(gd + cfg::kScrollAmountCutoffOffset);
+	g_vanillaCameraAdjust = *(float*)(gd + cfg::kCameraAdjustSpeedOffset);
+	if (void* view = currentView())
+	{
+		g_vanillaViewCutoff = *(float*)((char*)view + cfg::kViewScrollAmountCutoffOffset);
+		g_viewCutoffSaved = true;
+	}
 	g_scrollSaved = true;
 }
 
@@ -261,6 +760,13 @@ void restoreScrollValues(char* gd)
 	*(float*)(gd + cfg::kHorizontalScrollSpeedFactorOffset) = g_vanillaHScroll;
 	*(float*)(gd + cfg::kVerticalScrollSpeedFactorOffset) = g_vanillaVScroll;
 	*(float*)(gd + cfg::kScrollAmountCutoffOffset) = g_vanillaScrollCutoff;
+	*(float*)(gd + cfg::kCameraAdjustSpeedOffset) = g_vanillaCameraAdjust;
+	if (g_viewCutoffSaved)
+	{
+		if (void* view = currentView())
+			*(float*)((char*)view + cfg::kViewScrollAmountCutoffOffset) = g_vanillaViewCutoff;
+	}
+	g_viewCutoffSaved = false;
 	g_scrollSaved = false;
 }
 
@@ -289,6 +795,23 @@ void updateScrollScale(char* gd)
 	*(float*)(gd + cfg::kHorizontalScrollSpeedFactorOffset) = g_vanillaHScroll * factor;
 	*(float*)(gd + cfg::kVerticalScrollSpeedFactorOffset) = g_vanillaVScroll * factor;
 	*(float*)(gd + cfg::kScrollAmountCutoffOffset) = g_vanillaScrollCutoff * factor;
+	// W3DView copies the cutoff once in init() and settles zoom with
+	// cameraAdjustSpeed per update call; scale both so vanilla timing is kept.
+	*(float*)(gd + cfg::kCameraAdjustSpeedOffset) = g_vanillaCameraAdjust * factor;
+	if (!g_viewCutoffSaved)
+	{
+		// The view may be created after the first activation (intro movies).
+		if (void* view = currentView())
+		{
+			g_vanillaViewCutoff = *(float*)((char*)view + cfg::kViewScrollAmountCutoffOffset);
+			g_viewCutoffSaved = true;
+		}
+	}
+	if (g_viewCutoffSaved)
+	{
+		if (void* view = currentView())
+			*(float*)((char*)view + cfg::kViewScrollAmountCutoffOffset) = g_vanillaViewCutoff * factor;
+	}
 }
 
 // TheGameClient->UPDATE() runs every frame (mouse, ghost placement preview,
@@ -386,12 +909,16 @@ void __fastcall HookDraw(void* self, void* edx)
 	LARGE_INTEGER now;
 	QueryPerformanceCounter(&now);
 	const double nowMs = qpcToMs(now);
-	interp::begin(g_base, nowMs, g_tickClockValid ? g_tickTimeMs : nowMs,
-		1000.0 / (double)g_opt.logicHz);
+	g_drawNowMs = nowMs;
+	const double stepMs = 1000.0 / (double)g_opt.logicHz;
+	g_particlePatchFrame++;
+	particleInterpApply(nowMs, stepMs);
+	interp::begin(g_base, nowMs, g_tickClockValid ? g_tickTimeMs : nowMs, stepMs);
 
 	g_origDraw(self, edx);
 
 	interp::end();
+	particleRestore();
 
 	if (gd)
 		gd[cfg::kUseFpsLimitOffset] = saved;
@@ -448,6 +975,30 @@ void __fastcall HookTransitionsUpdate(void* self, void* edx)
 	if (g_activeState == 1 && !g_tickThisUpdate)
 		return;
 	g_origTransitionsUpdate(self, edx);
+}
+
+// InGameUI::update(): run once per logic tick while active (vanilla 30 Hz).
+void __fastcall HookInGameUIUpdate(void* self, void* edx)
+{
+	if (g_activeState == 1 && !g_tickThisUpdate)
+		return;
+	g_origInGameUIUpdate(self, edx);
+}
+
+// Keyboard input: poll keys and emit raw key messages once per logic tick so
+// m_inputFrame-based auto-repeat stays at vanilla speed (30 Hz).
+void __fastcall HookKeyboardUpdate(void* self, void* edx)
+{
+	if (g_activeState == 1 && !g_tickThisUpdate)
+		return;
+	g_origKeyboardUpdate(self, edx);
+}
+
+void __fastcall HookKeyboardStream(void* self, void* edx)
+{
+	if (g_activeState == 1 && !g_tickThisUpdate)
+		return;
+	g_origKeyboardStream(self, edx);
 }
 
 void physCacheReset()
@@ -625,17 +1176,32 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 			loading ? 1 : 0, network ? "yes" : "no");
 		const int prevState = g_activeState;
 		const double activeFrameMs = 1000.0 / (double)g_opt.targetFps;
-		if (activeNow == 1 && prevState == 0)
-			rescaleViewCameraAnimations(33.0 / activeFrameMs);
-		else if (activeNow == 0 && prevState == 1)
+		if (activeNow == 1)
+		{
+			if (prevState != 1)
+			{
+				rescaleViewCameraAnimations(33.0 / activeFrameMs);
+				saveScrollValues(gd);
+				g_measuredRate = (double)g_opt.targetFps;
+				g_rateCount = 0;
+				g_rateWindowStart = GetTickCount();
+			}
+		}
+		else if (prevState == 1)
+		{
 			rescaleViewCameraAnimations(activeFrameMs / 33.0);
+			restoreScrollValues(gd);
+		}
 		g_activeState = activeNow;
 		g_clockValid = false;
 		g_accumSec = 0.0;
 		g_tickThisUpdate = true;
 		g_paceValid = false;
 		g_waveClockValid = false;
+		g_drawNowMs = 0.0;
 		physCacheReset();
+		buildCacheReset();
+		particleInterpReset();
 		interp::reset();
 	}
 
@@ -704,6 +1270,10 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 		if (isReadable((void*)(g_base + cfg::kFrameLengthInMsec), 4))
 			*(int*)(g_base + cfg::kFrameLengthInMsec) = g_lastFrameLenMs;
 
+		// GlobalData may not exist yet on the very first active frame; save the
+		// vanilla scroll values as soon as it does.
+		if (gd && !g_scrollSaved)
+			saveScrollValues(gd);
 		updateScrollScale(gd);
 	}
 	else if (network == nullptr)
@@ -796,6 +1366,20 @@ bool installHooks()
 	const IMAGE_NT_HEADERS32* nt = (const IMAGE_NT_HEADERS32*)(g_base + dos->e_lfanew);
 	g_imageSize = nt->OptionalHeader.SizeOfImage;
 
+	// Executable version detection: offsets/signatures target the Steam 2025
+	// build (SHA256 420FBA1D...83EA1). A different build logs a warning and
+	// relies on the signature scan + essential-hook fallback.
+	{
+		const DWORD buildStamp = nt->FileHeader.TimeDateStamp;
+		const DWORD buildSize = nt->OptionalHeader.SizeOfImage;
+		const DWORD buildChecksum = nt->OptionalHeader.CheckSum;
+		if (buildStamp == 0x67B6D753 && buildSize == 0x690000 && buildChecksum == 0x6471B6)
+			logLine("Game.dat build: Steam 2025-02-20 (supported)");
+		else
+			logLine("warning: unrecognized Game.dat build (stamp=%08x size=%x checksum=%x); "
+				"signatures target Steam 2025-02-20", buildStamp, buildSize, buildChecksum);
+	}
+
 	QueryPerformanceFrequency(&g_qpcFreq);
 	loadOptions();
 	logLine("config: TargetFps=%d LogicHz=%d DecoupleLogic=%d AnimationClock=%d UnlockDraw=%d",
@@ -838,8 +1422,20 @@ bool installHooks()
 		(LPVOID)&HookWaterFlush, (LPVOID*)&g_origWaterFlush, false);
 	installSigHook("GameWindowTransitionsHandler::update", kTransitionsUpdateSig,
 		(LPVOID)&HookTransitionsUpdate, (LPVOID*)&g_origTransitionsUpdate, false);
+	installSigHook("InGameUI::update", kInGameUIUpdateSig,
+		(LPVOID)&HookInGameUIUpdate, (LPVOID*)&g_origInGameUIUpdate, true);
+	installSigHook("Keyboard::update", kKeyboardUpdateSig,
+		(LPVOID)&HookKeyboardUpdate, (LPVOID*)&g_origKeyboardUpdate, true);
+	installSigHook("Keyboard::createStreamMessages", kKeyboardStreamSig,
+		(LPVOID)&HookKeyboardStream, (LPVOID*)&g_origKeyboardStream, true);
 	installSigHook("Drawable::calcPhysicsXform", kCalcPhysicsXformSig,
 		(LPVOID)&HookCalcPhysicsXform, (LPVOID*)&g_origCalcPhysicsXform, false);
+	installSigHook("ParticleSystemManager::update", kParticleManagerUpdateSig,
+		(LPVOID)&HookParticleManagerUpdate, (LPVOID*)&g_origParticleManagerUpdate, false);
+	installSigHook("W3DModelDraw::adjustTransformMtx", kAdjustTransformSig,
+		(LPVOID)&HookAdjustTransform, (LPVOID*)&g_origAdjustTransform, false);
+	installSigHook("W3DModelDraw::handleClientRecoil", kHandleRecoilSig,
+		(LPVOID)&HookHandleRecoil, (LPVOID*)&g_origHandleRecoil, false);
 
 	if (g_hooksFailed)
 		logLine("required hooks failed; high-FPS mode disabled (vanilla behavior kept)");
