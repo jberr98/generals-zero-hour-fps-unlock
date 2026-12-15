@@ -8,7 +8,7 @@ static DWORD WINAPI initThread(LPVOID)
 {
 	char exe[MAX_PATH] = {0};
 	GetModuleFileNameA(nullptr, exe, MAX_PATH);
-	logLine("zh-60fps loaded: exe=%s pid=%lu", exe, GetCurrentProcessId());
+	logLine("fps-unlock core loaded: exe=%s pid=%lu", exe, GetCurrentProcessId());
 
 	char dir[MAX_PATH] = {0};
 	lstrcpynA(dir, exe, MAX_PATH);

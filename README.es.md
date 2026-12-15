@@ -1,0 +1,173 @@
+# Desbloqueo de FPS para C&C Generals: Zero Hour (ZH 60 FPS+)
+
+**Idiomas:** [English](README.md) (principal) | **Español** | [Português (Brasil)](README.pt-BR.md)
+
+> **Versión beta (v0.1.0-beta).** Este proyecto fue desarrollado con ayuda de
+> inteligencia artificial. Se entrega "tal cual", sin garantía de ningún tipo,
+> y lo usas bajo tu propio riesgo. Haz una copia de seguridad de tus partidas
+> antes de probarlo. Consulta [DISCLAIMER.md](DISCLAIMER.md).
+
+Mod para **Command & Conquer: Generals – Zero Hour** (Steam `Game.dat`, build
+del 2025-02-20) que eleva la tasa de renderizado hasta **240 FPS** manteniendo
+la simulación en el tick lógico original de **30 Hz**.
+
+## Características
+
+- **Renderizado hasta 240 FPS** (configurable) sin acelerar la simulación.
+- **Lógica fija a 30 Hz** (velocidad de simulación vanilla y determinista).
+- **Reloj de animación W3D en tiempo real**: las animaciones corren a la tasa
+  de renderizado en vez de dar saltos a 30 Hz.
+- **Interpolación entre ticks lógicos** para transformaciones de unidades y
+  estructuras, partículas (tierra de explosiones, fuego, humo), altura de
+  construcción de edificios y relojes de construcción.
+- **Visuales controlados por ratón** (scroll de cámara, fantasma de colocación
+  de edificios, arrastre/rotación) actualizados cada frame, con velocidad de
+  scroll compensada a la vanilla.
+- **Tiempos vanilla** para menús, UI en partida, auto-repetición de teclado,
+  física de carrocería de vehículos, retroceso de armas y olas de la costa.
+- **Pantallas de carga y multijugador** quedan intactos (100% vanilla).
+- **Núcleo + conectores**: un DLL núcleo (`fps-unlock.dll`) y conectores finos
+  (`dinput8.dll`, `winmm.dll`) para elegir un nombre de DLL que no choque con
+  otros mods en la carpeta del juego.
+
+## Compatibilidad con GenTool
+
+**Esta beta NO es compatible con GenTool** (su proxy `d3d8.dll`). Elimina o
+desactiva temporalmente GenTool antes de probar este mod. GenTool tiene su
+propio limitador de FPS y engancha el mismo camino de renderizado; el uso
+conjunto aún no está soportado. La compatibilidad con GenTool está planeada
+para una versión posterior.
+
+## Instalación
+
+1. Descarga o compila los archivos:
+   - `fps-unlock.dll` — el núcleo del mod (obligatorio).
+   - Elige **un** conector:
+     - `dinput8.dll` — conector por defecto (reenvía `DirectInput8Create`).
+     - `winmm.dll` — conector alternativo (reenvía toda la tabla de exports de
+       WinMM). Úsalo si otro mod ya incluye su propio `dinput8.dll`.
+2. Copia `fps-unlock.dll` y el conector elegido junto a `Game.dat` /
+   `Generals.exe` en la carpeta del juego.
+3. Opcional: copia `fps-unlock.ini.example` como `fps-unlock.ini` en la misma
+   carpeta y edítalo.
+4. Inicia el juego normalmente.
+
+Solo hace falta un conector. Pueden coexistir, pero ambos cargan el mismo
+núcleo. Para desinstalar, borra `fps-unlock.dll` y el DLL conector de la carpeta
+del juego. Los plugins `.asi` existentes en la carpeta del juego se siguen
+cargando desde el núcleo.
+
+El log se escribe en `fps-unlock.log` junto al núcleo (o en `%TEMP%` si la
+carpeta del juego es de solo lectura).
+
+### Log esperado (modo activo)
+
+```text
+fps-unlock core loaded: exe=...\Game.dat pid=...
+Game.dat build: Steam 2025-02-20 (supported)
+hook GameEngine::update @ ...
+...
+hook: installed
+init complete
+active=1 (gameMode=..., loading=0 network=no)
+loop: 240.0 updates/s, 30.0 logic ticks/s, 240.0 draws/s, active=1, animMs=..., paused=0, interp=..., parts=..., rate=240.0
+```
+
+El objetivo es **240 FPS de renderizado** con **30.0 ticks lógicos por
+segundo**. En el mapa shell a 4K los FPS pueden bajar algo según la escena y
+las partículas, pero los ticks lógicos deben mantenerse en 30.0/s. Si el log
+muestra `note: update rate ... is below TargetFps=240; another limiter is
+active`, revisa si hay otro limitador (GenTool, vsync, límite del driver).
+
+## Configuración (`fps-unlock.ini`)
+
+| Clave | Defecto | Descripción |
+| --- | --- | --- |
+| `TargetFps` | `240` | Límite de renderizado (medido con QueryPerformanceCounter). |
+| `LogicHz` | `30` | Ticks de simulación por segundo (30 = vanilla; no cambiar). |
+| `DecoupleLogic` | `1` | Desacopla lógica del renderizado. |
+| `AnimationClock` | `1` | Reloj en tiempo real para animaciones W3D. |
+| `UnlockDraw` | `1` | Salta el limitador interno de dibujo y activa interpolación. |
+
+## Conectores
+
+| DLL conector | Reenvía a DLL del sistema | Notas |
+| --- | --- | --- |
+| `dinput8.dll` | `DInput8.dll` (`DirectInput8Create`) | Por defecto. Muy usado por cargadores ASI; cambia si hay conflicto. |
+| `winmm.dll` | `winmm.dll` (todos los exports con nombre) | Buena alternativa si `dinput8.dll` ya está ocupado. |
+
+`fps-unlock.dll` es el único archivo que instala hooks; los conectores solo lo
+cargan y reenvían las llamadas a `System32`.
+
+## Compatibilidad y problemas conocidos (beta)
+
+- Probado con el `Game.dat` de Steam del 2025-02-20 (SHA256
+  `420FBA1D...83EA1`); otras ejecutables no están soportadas (el mod avisa en
+  el log y se desactiva si faltan firmas requeridas).
+- Probado hasta 240 FPS de renderizado / 30.0 ticks lógicos por segundo en el
+  mapa shell; falta probar a fondo visualmente skirmish, campaña y desafío.
+- Algunos efectos de construcción aún pueden mostrar saltos ocasionales a
+  30 Hz o detalles visuales raros (animaciones de producción de unidades y
+  algunas animaciones de construcción de edificios); el reloj de construcción
+  está interpolado y se mantiene visible cada frame.
+- El seguimiento de cámara bloqueada y el amortiguamiento de sacudida de cámara
+  siguen siendo efectos por frame y corren más rápido que vanilla a altos FPS.
+- La opción `Save camera in replays` puede grabar mensajes extra de cámara a
+  altos FPS.
+- El multijugador queda intencionalmente en vanilla.
+- La convivencia con GenTool no está soportada en esta beta (planeada).
+- El código asistido por IA puede contener errores; ver
+  [DISCLAIMER.md](DISCLAIMER.md).
+
+## Compilación
+
+Requisitos: Windows, Visual Studio 2022 Build Tools (x86), PowerShell.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1
+```
+
+Salidas:
+
+- `bin\fps-unlock.dll` (núcleo)
+- `bin\connectors\dinput8.dll`
+- `bin\connectors\winmm.dll`
+
+Instalación con el script (escribe en la carpeta del juego; confirmar con `-Yes`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Yes -Connector dinput8
+# o: -Connector winmm
+```
+
+`scripts\test.ps1` compila un host de 32 bits que carga ambos conectores y
+comprueba sus exports y la degradación segura del núcleo fuera de `Game.dat`.
+
+## Cómo funciona
+
+- `GameEngine::update` se engancha por firma binaria al cargar el DLL (antes de
+  que inicialicen otros mods) y marca el ritmo de render con
+  QueryPerformanceCounter; `GameLogic::update` corre una vez cada 1/30 s.
+- `TheGameClient->UPDATE()` corre cada frame para ratón, fantasma de colocación
+  y arrastre de cámara; el movimiento de cámara scriptado de `W3DView` usa el
+  delta real del frame.
+- `WW3D::Sync` recibe un reloj de animación basado en QPC.
+- En cada draw se mezclan temporalmente matrices de objetos y campos de
+  partículas entre el tick anterior y el actual, y se restauran los valores
+  reales al terminar.
+- La UI/input/física contados por frame (transiciones de UI, UI en partida,
+  teclado, física de vehículos, retroceso de armas) se limitan a ticks lógicos;
+  los relojes de construcción se reaplican e interpolan cada frame.
+- Las actualizaciones de terreno corren una vez por tick lógico; el tiempo de
+  olas y las velocidades de scroll/ajuste de cámara se compensan a vanilla.
+
+Detalles de offsets, firmas, trampas y receta de portado en
+[`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md) (en inglés).
+
+## Créditos y licencia
+
+El código del proyecto se publica bajo licencia MIT; ver [LICENSE](LICENSE).
+`vendor/minhook` es MinHook de Tsuda Kageyu (BSD-2-Clause, ver
+`vendor/minhook/LICENSE.txt`). Command & Conquer y Generals son marcas de
+Electronic Arts; este proyecto no está afiliado ni respaldado por EA y no
+incluye ni redistribuye assets del juego.

@@ -4,8 +4,8 @@
 
 - **Name:** ZH 60 FPS+ (animation/transform decoupling)
 - **Slug / folder:** `zh-60fps`
-- **Goal:** Single DLL for C&C Generals: Zero Hour that decouples rendering and animations from the fixed 30 Hz logic tick, allowing 240 FPS without speeding up the simulation or breaking mods.
-- **Status:** in progress
+- **Goal:** Core DLL (`fps-unlock.dll`) + thin connector DLLs for C&C Generals: Zero Hour that decouple rendering and animations from the fixed 30 Hz logic tick, allowing 240 FPS without speeding up the simulation or breaking mods.
+- **Status:** beta published (`v0.1.0-beta`); continued development (GenTool compatibility next)
 - **Created:** 2026-12-14
 
 ## Stack
@@ -16,8 +16,8 @@
 | Compiler | Visual Studio 2022 Build Tools, `vcvars32.bat` |
 | Hooking | MinHook x86 (vendored in `vendor/minhook`) |
 | Target process | `Game.dat` (Steam ZH), 32-bit |
-| Injection | `dinput8.dll` proxy (game imports `DirectInput8Create`) + `.asi` plugin loading |
-| Persistence | none (optional INI next to the DLL) |
+| Injection | Core `fps-unlock.dll` + connector proxy DLLs (`dinput8.dll`, `winmm.dll`); `.asi` plugin loading from core |
+| Persistence | none (optional `fps-unlock.ini` next to the core) |
 | External services | none |
 
 ## Structure
@@ -25,27 +25,33 @@
 ```text
 zh-60fps/
 ├── AGENTS.md
-├── README.md
+├── README.md                # English primary
+├── README.es.md             # Spanish
+├── README.pt-BR.md          # Portuguese (Brazil)
+├── DISCLAIMER.md            # AI assistance / legal disclaimer
+├── LICENSE                  # MIT
 ├── .gitignore
-├── zh-60fps.ini.example    # optional config (copy as zh-60fps.ini)
+├── fps-unlock.ini.example   # optional config (copy as fps-unlock.ini)
 ├── docs/
 │   └── REVERSE_ENGINEERING.md  # offsets, traps, reasoning, porting recipe
 ├── src/
-│   ├── dllmain.cpp          # entry point, init thread
-│   ├── log.cpp/.h           # log to file next to the DLL
+│   ├── core.cpp             # core DLL entry point, init thread
+│   ├── log.cpp/.h           # log to fps-unlock.log next to core
 │   ├── asi_loader.cpp/.h    # compatibility with existing .asi plugins
-│   ├── proxy_dinput8.cpp    # forwards DirectInput8Create to system dinput8
-│   ├── dinput8.def          # proxy exports
+│   ├── connectors/
+│   │   ├── connector_common.h # loads fps-unlock.dll from connector folder
+│   │   ├── dinput8.cpp/.def   # forwards DirectInput8Create
+│   │   └── winmm.cpp/.def     # forwards all named WinMM exports
 │   ├── config.h             # binary constants and offsets
 │   ├── sigscan.cpp/.h       # binary signature scanner
-│   ├── hooks.cpp/.h         # engine loop, logic, draw, W3D clock, scroll scaling
+│   ├── hooks.cpp/.h         # engine loop, logic, draw, W3D clock, interpolation
 │   └── interp.cpp/.h        # transform interpolation between logic ticks
 ├── scripts/
-│   ├── build.ps1            # builds bin/dinput8.dll
-│   ├── install.ps1          # copies the DLL to the game install
-│   ├── test.ps1             # 32-bit test host
+│   ├── build.ps1            # builds bin/fps-unlock.dll + bin/connectors/*.dll
+│   ├── install.ps1          # copies core + chosen connector to the game install
+│   ├── test.ps1             # 32-bit test host for connectors + core
 │   └── *.py                 # binary analysis helpers
-├── tests/host.cpp           # host that loads the DLL outside the game
+├── tests/host.cpp           # host that loads connectors/core outside the game
 ├── reference/               # Game.dat / Generals.exe for analysis (not versioned)
 ├── vendor/
 │   ├── minhook/             # MinHook (versioned, needed to build)
@@ -59,14 +65,14 @@ zh-60fps/
 | Action | Command |
 | --- | --- |
 | Build | `powershell -File scripts/build.ps1` |
-| Install | `powershell -File scripts/install.ps1 -Yes` (writes to the game folder) |
+| Install | `powershell -File scripts/install.ps1 -Yes -Connector dinput8` (or `winmm`) |
 | Test host | `powershell -File scripts/test.ps1` |
-| Play test | launch `Game.dat` (or Steam) and open `zh-60fps.log` |
+| Play test | launch `Game.dat` (or Steam) and open `fps-unlock.log` |
 
 ## Conventions
 
 - **No hardcoded per-function addresses.** Locate functions by binary signature and validate the module version.
-- **Single deliverable:** `dinput8.dll`. Optional INI with safe defaults.
+- **Deliverables:** core `fps-unlock.dll` + one connector (`dinput8.dll` or `winmm.dll`). Optional INI with safe defaults.
 - **Do not touch game data** (`.big`, game INI files): the mod is code only.
 - **Mod compatibility:** tolerate executable variants (vanilla, Shockwave, Super Patch).
 - **Logic is untouched:** must stay at 30 Hz, deterministic, same CRC.
@@ -95,7 +101,11 @@ zh-60fps/
 - [x] Keyboard auto-repeat compensation (`Keyboard::update` + `createStreamMessages` tick-only)
 - [x] GenTool coexistence (hooks at load by signature, auto-disable on failure, low-rate note)
 - [x] Executable version detection (PE timestamp/size/checksum check with warning fallback)
-- [ ] Push to GitHub (remote pending)
+- [x] Core + connectors split (`fps-unlock.dll` + `dinput8.dll`/`winmm.dll` connectors)
+- [x] Build-clock overlay persistence + percent interpolation (`GadgetButtonDrawInverseClock`)
+- [x] Public beta release with AI disclaimer, multilingual READMEs, install instructions and 240 FPS test notes
+- [ ] GenTool compatibility (not supported in beta; next development task)
+- [ ] Full skirmish/campaign/challenge visual play-testing
 
 ## Decisions and notes
 
@@ -133,6 +143,7 @@ zh-60fps/
   - Construction rise: hook `W3DModelDraw::adjustTransformMtx` (`0x7B2CD0`, vtable slot `+0x78`); construction block checks `m_curState+0x78` bit 3, object = drawable+0x88, `m_constructionPercent` = `Object+0x19C`; temp-interpolate object field around original call, restore after, snap on jumps > 35%.
   - Particles: `TheParticleSystemManager=0xA39CCC`, `ParticleSystemManager::update=0x4CEA00` (slot +0x10; early-out `[this+0x94]` vs `[TheGameLogic+0x3C]`), list sentinel `+0x80` (node next +0, value +8), system first particle `+0x25C`, particleType `+0x10` (2=DRAWABLE), Particle fields pos `+0x14/+0x18/+0x1C`, angle `+0x30`, size `+0x40`, next `+0x118`, system `+0x128`, personality `+0x12C`, createTimestamp `+0x14C`, alpha `+0x150`, RGB `+0x15C/+0x160/+0x164`. Hook snapshots prev/cur around the 30 Hz step into a compact live array and blends render fields in `HookDraw` (applied before draw, restored after; restore before simulation on update frames). **Trap:** Particle pool reuses addresses within a step; match identity by system+personality+createTimestamp (else prev=cur) and snap jumps > 400 units, otherwise new explosion/fire/smoke particles get interpolated from unrelated dead ones (stray/warped visual bugs). No VirtualQuery per particle in hot path (caused 15-30 FPS). Log prints `parts=tracked/blended`.
   - Version detection: PE check `TimeDateStamp=0x67B6D753`, `SizeOfImage=0x690000`, `CheckSum=0x6471B6`; unknown builds log a warning and rely on signatures/essential-hook auto-disable.
+- 2026-12-15 (beta release): unit build-clock cameo flickered because `GadgetButtonDrawInverseClock` (0x5AC930) sets `PushButtonData::drawClock` and the button draw clears it each frame while `InGameUI::update` ran only on ticks. Hook remembers active clocks, re-applies them every frame in `HookDraw`, and interpolates percent between ticks; pruned per InGameUI tick. Split into `fps-unlock.dll` core + connectors `dinput8.dll` and `winmm.dll` (full 192 named system winmm exports forwarded via naked stubs to System32\winmm.dll; incomplete proxy failed with 0xC0000139 due to mss32/bink imports). Renamed log to `fps-unlock.log`, INI to `fps-unlock.ini` (legacy `zh-60fps.ini` fallback). Published public beta v0.1.0-beta with README EN/ES/PT-BR, DISCLAIMER (AI assistance), MIT LICENSE; docs state GenTool not compatible yet. Beta known issues: some construction animations may still step at 30 Hz; full gameplay play-testing pending; camera lock/shake per-frame; replay camera extra messages.
 
 ## Out of scope
 

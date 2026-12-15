@@ -36,14 +36,14 @@ void logInit(HMODULE self)
 		*slash = 0;
 
 	char path[MAX_PATH];
-	_snprintf(path, MAX_PATH, "%s\\zh-60fps.log", mod);
+	_snprintf(path, MAX_PATH, "%s\\fps-unlock.log", mod);
 
 	if (!openLog(path))
 	{
 		// Game folder not writable (e.g. Program Files): fall back to TEMP.
 		char tmp[MAX_PATH] = {0};
 		GetTempPathA(MAX_PATH, tmp);
-		_snprintf(path, MAX_PATH, "%szh-60fps.log", tmp);
+		_snprintf(path, MAX_PATH, "%sfps-unlock.log", tmp);
 		openLog(path);
 	}
 }

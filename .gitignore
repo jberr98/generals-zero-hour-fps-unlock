@@ -1,4 +1,4 @@
-# Dependencias
+# Dependencies
 node_modules/
 .pnp/
 .pnp.js
@@ -19,14 +19,14 @@ target/
 .nuxt/
 coverage/
 
-# Entorno y secretos
+# Environment and secrets
 .env
 .env.*
 !.env.example
 *.pem
 *.key
 
-# Editor / SO
+# Editor / OS
 .vscode/
 .idea/
 .DS_Store
@@ -36,20 +36,19 @@ Thumbs.db
 *.log
 npm-debug.log*
 
-# Binarios de referencia del juego (no redistribuir)
+# Game reference binaries (do not redistribute)
 reference/
 
-# Salida del mod
+# Mod build output
 bin/
 
-# Dumps / artefactos de análisis
+# Dumps / analysis artifacts
 *.dmp
 
-# Vendor: solo se versiona MinHook (necesario para compilar).
-# zh-src y thyme quedan como referencia local.
+# Vendor: only MinHook is versioned (required to build).
+# zh-src and thyme remain local reference material.
 vendor/*
 !vendor/minhook/
 
-# Capturas de diagnóstico
+# Diagnostic screenshots
 *.png
-

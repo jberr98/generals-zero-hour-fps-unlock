@@ -12,10 +12,17 @@ Zero Hour (`vendor/zh-src`, used only as reading material).
 
 - `Generals.exe` is only the Steam launcher (`patch.cpp`). The game is
   `Game.dat` (6.5 MB).
-- `Game.dat` imports **only** `DirectInput8Create` from `DINPUT8.dll`.
-  Therefore a proxy `dinput8.dll` placed next to it is loaded automatically.
-  The proxy forwards the export to the system `dinput8.dll` and also loads
-  `*.asi` plugins from the game folder (so existing mods keep working).
+- `Game.dat` imports `DirectInput8Create` from `DINPUT8.dll` and
+  `timeGetTime`/`timeBeginPeriod`/`timeEndPeriod` from `WINMM.dll` (and
+  `mss32.dll`/`binkw32.dll` import more WinMM functions). The build is split
+  into a **core** `fps-unlock.dll` (all hooks, logging, `*.asi` loading) and
+  thin **connectors**: `dinput8.dll` forwards `DirectInput8Create` to the
+  system DLL; `winmm.dll` forwards every named export of the system WinMM
+  (stubs jump through pointers resolved from `System32\winmm.dll` at attach
+  time, which is needed because `mss32.dll`/`binkw32.dll` import 40 WinMM
+  functions). Both connectors simply `LoadLibrary` the core from their folder
+  (or parent folder in the `bin/connectors` build layout). This gives users a
+  choice when another mod already occupies `dinput8.dll`.
 - The real binary has **no RTTI** for its own classes and no PDB (`RTS.pdb`
   from EA's build machine). There are no symbols: anchors are debug strings,
   vtables and behavior.
@@ -102,6 +109,7 @@ Tools in `scripts/` (Python + capstone, `pe.py` for VA/offset mapping):
 | `W3DModelDraw::adjustTransformMtx` construction offset | `0x7B2CD0`: checks `m_curState->m_flags` (`+0x78`) bit 3 (`ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT`), object = `drawable+0x88`, reads `Object+0x19C` = `m_constructionPercent`, height via `GeometryInfo` at `Object+0x88` (call `0x5CFB40`), multiplies by `0.01f` (`0x943EC8`). |
 | `ParticleSystemManager` / `ParticleSystem` / `Particle` | `TheParticleSystemManager = 0xA39CCC` (vtable `0x969268`, slot `+0x10` = `update` at `0x4CEA00`, called from `W3DDisplay::draw` at `0x73E08F`). `update` early-outs unless `[this+0x94] == [TheGameLogic(0xA39B0C)+0x3C]`; `m_allParticleSystemList` sentinel pointer at `this+0x80` (node: next `+0`, value `+8`). `W3DParticleSystemManager::doParticles` at `0x778590`; `ParticleSystem+0x10` = `m_particleType` (2 = DRAWABLE), `+0x25C` = `m_systemParticlesHead`. `Particle`: pos `+0x14/+0x18/+0x1C`, angle `+0x30`, size `+0x40`, `m_systemNext` `+0x118`, alpha `+0x150`, RGB color `+0x15C/+0x160/+0x164`. |
 | Executable build check | PE header of `Game.dat`: `TimeDateStamp=0x67B6D753` (2025-02-20), `SizeOfImage=0x690000`, `CheckSum=0x6471B6`; a different build logs a warning and falls back to signature scan + essential-hook disable. |
+| `GadgetButtonDrawInverseClock` | Called from `ControlBar::updateContextCommand` after the `"ControlBar.wnd:ButtonQueue01"` lookup (`0x5A4113`) -> `0x5AC930` (`__cdecl(GameWindow*, Int percent, Color)`); sets the push-button `drawClock=2`, `percentClock`, `colorClock` and `winSetUserData`. |
 
 Useful scripts:
 
@@ -237,6 +245,18 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
   The building placement ghost is updated in `W3DInGameUI::preDraw()` during
   the draw (not in `InGameUI::update`), so it stays smooth. This restores
   vanilla 30 Hz behavior for the whole in-game UI.
+  - **Trap: build-clock overlays are consumed by the button draw.**
+    `GadgetButtonDrawInverseClock` sets `PushButtonData::drawClock` at
+    state offset 0 and the button draw clears it to `NO_CLOCK` after drawing
+    one frame (`W3DPushButton.cpp`). With `InGameUI::update` throttled to logic
+    ticks the clock was only set every ~8th rendered frame, so it appeared
+    only one frame out of every tick window (flickering/disappearing build
+    clock on unit/building production cameos). Fix: hook
+    `GadgetButtonDrawInverseClock` (`0x5AC930`), remember active clocks
+    (window, prev/cur percent, color, tick generation), re-apply them in
+    `HookDraw` before every draw and interpolate the percent between logic
+    ticks (`alpha = (now - changeMs) / step`). Prune clocks not refreshed by
+    the latest `InGameUI::update` tick and clear on active-state changes.
 - **Keyboard auto-repeat is counted in input frames.** `Keyboard::update()`
   does `m_inputFrame++` (`this+0x160C`) and `updateKeys()`; `checkKeyRepeat`
   repeats a held key once `m_inputFrame - sequence > KEY_REPEAT_DELAY` (10),
@@ -322,8 +342,11 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
     per-call and therefore faster at high FPS (not reported, not fixed).
   - `m_saveCameraInReplay` can still append extra replay camera messages per
     frame tick.
-- **GenTool coexistence.** GenTool v8.9 ships a `d3d8.dll` proxy (3.8 MB) in
-  the game folder:
+- **GenTool compatibility (current beta status: NOT supported).** GenTool
+  v8.9 ships a `d3d8.dll` proxy (3.8 MB) in the game folder. The current beta
+  is published as **not compatible** with GenTool and combined use is not
+  supported; the notes below record what was observed while investigating a
+  future compatible version:
   - When hooks were installed lazily on the first engine update,
     `MH_CreateHook`/`MH_EnableHook` failed with `MH_ERROR_MEMORY_PROTECT` (10)
     for `Display::draw`, `GameLogic::update` and `TerrainVisual::update`, and
@@ -342,7 +365,7 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
 
 ## 6. Verification notes
 
-- `zh-60fps.log` (next to the exe) prints every 2 s:
+- `fps-unlock.log` (next to the core `fps-unlock.dll`) prints every 2 s:
   `loop: updates/s, logic ticks/s, draws/s, active, animMs, paused, interp=tracked/blended, parts=tracked/blended, rate`.
   Expected active values without another limiter: ~230-240 updates/s (the
   shell map with ~445 objects can dip to ~190 at 4K), 30.0 logic ticks/s, same
@@ -357,9 +380,17 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
   `~30 updates/s, 30.0 logic ticks/s` and a one-shot `note: update rate ... is
   below TargetFps=240; another limiter is active` line; all hooks still report
   installed and the game stays responsive.
-- `scripts/test.ps1` runs a 32-bit host that loads `bin/dinput8.dll` outside
-  the game; the signature scan fails and the DLL logs it and leaves the process
-  untouched (safe degradation check).
+- `scripts/test.ps1` runs a 32-bit host from `bin/connectors` that loads both
+  `dinput8.dll` and `winmm.dll` (the connectors load `bin/fps-unlock.dll` via
+  the parent-folder fallback and verify `DirectInput8Create`/`timeGetTime`).
+  Outside `Game.dat` the signature scan fails and the core logs it and leaves
+  the process untouched (safe degradation check).
+- Connector smoke test in-game: both `dinput8.dll` and `winmm.dll` were
+  verified to load the core and reach 240 updates/s with 30.0 logic ticks/s
+  during the intro movie. `winmm.dll` must export all 192 named system
+  exports; an incomplete WinMM proxy fails process start with
+  `0xC0000139` (`STATUS_ENTRYPOINT_NOT_FOUND`) because `mss32.dll`/`binkw32.dll`
+  import WinMM functions too.
 - Sound/visual checks must be done in-game: verify unit movement smoothness,
   skirmish camera scroll/rotation/zoom, menu camera speed, shore waves, river
   water animation, building placement ghost following the mouse.

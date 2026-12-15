@@ -34,7 +34,9 @@ void loadOptions()
 		*slash = 0;
 
 	char ini[MAX_PATH];
-	_snprintf(ini, MAX_PATH, "%s\\zh-60fps.ini", exe);
+	_snprintf(ini, MAX_PATH, "%s\\fps-unlock.ini", exe);
+	if (GetFileAttributesA(ini) == INVALID_FILE_ATTRIBUTES)
+		_snprintf(ini, MAX_PATH, "%s\\zh-60fps.ini", exe); // legacy name
 
 	g_opt.targetFps = GetPrivateProfileIntA("fps", "TargetFps", cfg::kTargetFps, ini);
 	g_opt.logicHz = GetPrivateProfileIntA("fps", "LogicHz", cfg::kLogicHz, ini);
@@ -127,6 +129,14 @@ const char* kParticleManagerUpdateSig =
 	"A1 ? ? ? ? 8B 40 3C 55 8B E9 39 85 94 00 00 00 57 74 ? "
 	"89 85 94 00 00 00 8B 85 80 00 00 00 8B 38 3B F8";
 
+// GadgetButtonDrawInverseClock(GameWindow*, Int percent, Color): sets the
+// push-button build-clock data; the button draw clears drawClock after one
+// frame. InGameUI::update is throttled to logic ticks, so this hook remembers
+// active clocks and HookDraw re-applies them every rendered frame.
+const char* kInverseClockSig =
+	"56 8B 74 24 08 85 F6 74 29 8B CE E8 ? ? ? ? 85 C0 75 05 E8 ? ? ? ? "
+	"8B 4C 24 0C 8B 54 24 10 89 48 04 50 8B CE C6 00 02 89 50 08 E8 ? ? ? ? 5E C3";
+
 using FnThiscall = void(__fastcall*)(void* self, void* edx);
 
 uintptr_t g_base = 0;
@@ -157,6 +167,24 @@ TransitionsFn g_origTransitionsUpdate = nullptr;
 bool g_transitionsHooked = false;
 TransitionsFn g_origInGameUIUpdate = nullptr;
 bool g_inGameUIHooked = false;
+
+// Build-clock overlays on command buttons (set during InGameUI::update,
+// consumed by the button draw each frame).
+using InverseClockFn = void(__cdecl*)(void* win, int percent, unsigned int color);
+InverseClockFn g_origInverseClock = nullptr;
+struct ClockEntry
+{
+	void* win;
+	int prevPercent;
+	int curPercent;
+	double changeMs;
+	unsigned int color;
+	uint32_t gen;
+};
+constexpr int kMaxClocks = 64;
+ClockEntry g_clocks[kMaxClocks];
+int g_clockCount = 0;
+uint32_t g_clockGen = 1;
 
 // Keyboard input (frame-counted key repeat: run on logic ticks only).
 using KeyboardFn = void(__fastcall*)(void* self, void* edx);
@@ -913,6 +941,26 @@ void __fastcall HookDraw(void* self, void* edx)
 	const double stepMs = 1000.0 / (double)g_opt.logicHz;
 	g_particlePatchFrame++;
 	particleInterpApply(nowMs, stepMs);
+	if (g_origInverseClock)
+	{
+		for (int i = 0; i < g_clockCount; i++)
+		{
+			ClockEntry& e = g_clocks[i];
+			if (e.gen != g_clockGen || !isReadable(e.win, 4))
+				continue;
+			int percent = e.curPercent;
+			if (e.prevPercent != e.curPercent)
+			{
+				double alpha = (nowMs - e.changeMs) / stepMs;
+				if (!(alpha > 0.0))
+					alpha = 0.0;
+				if (alpha > 1.0)
+					alpha = 1.0;
+				percent = e.prevPercent + (int)((e.curPercent - e.prevPercent) * alpha);
+			}
+			g_origInverseClock(e.win, percent, e.color);
+		}
+	}
 	interp::begin(g_base, nowMs, g_tickClockValid ? g_tickTimeMs : nowMs, stepMs);
 
 	g_origDraw(self, edx);
@@ -982,7 +1030,57 @@ void __fastcall HookInGameUIUpdate(void* self, void* edx)
 {
 	if (g_activeState == 1 && !g_tickThisUpdate)
 		return;
+	if (g_activeState == 1)
+	{
+		g_clockGen++;
+		if (g_clockGen == 0)
+			g_clockGen = 1;
+	}
 	g_origInGameUIUpdate(self, edx);
+	if (g_activeState == 1)
+	{
+		int w = 0;
+		for (int i = 0; i < g_clockCount; i++)
+		{
+			if (g_clocks[i].gen == g_clockGen)
+				g_clocks[w++] = g_clocks[i];
+		}
+		g_clockCount = w;
+	}
+}
+
+void __cdecl HookInverseClock(void* win, int percent, unsigned int color)
+{
+	g_origInverseClock(win, percent, color);
+	if (g_activeState != 1 || !win)
+		return;
+	const double changeMs = g_tickClockValid ? g_tickTimeMs : g_drawNowMs;
+	for (int i = 0; i < g_clockCount; i++)
+	{
+		ClockEntry& e = g_clocks[i];
+		if (e.win == win)
+		{
+			if (percent != e.curPercent)
+			{
+				e.prevPercent = e.curPercent;
+				e.curPercent = percent;
+				e.changeMs = changeMs;
+			}
+			e.color = color;
+			e.gen = g_clockGen;
+			return;
+		}
+	}
+	if (g_clockCount < kMaxClocks)
+	{
+		ClockEntry& e = g_clocks[g_clockCount++];
+		e.win = win;
+		e.prevPercent = percent;
+		e.curPercent = percent;
+		e.changeMs = changeMs;
+		e.color = color;
+		e.gen = g_clockGen;
+	}
 }
 
 // Keyboard input: poll keys and emit raw key messages once per logic tick so
@@ -1199,6 +1297,8 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 		g_paceValid = false;
 		g_waveClockValid = false;
 		g_drawNowMs = 0.0;
+		g_clockCount = 0;
+		g_clockGen = 1;
 		physCacheReset();
 		buildCacheReset();
 		particleInterpReset();
@@ -1424,6 +1524,8 @@ bool installHooks()
 		(LPVOID)&HookTransitionsUpdate, (LPVOID*)&g_origTransitionsUpdate, false);
 	installSigHook("InGameUI::update", kInGameUIUpdateSig,
 		(LPVOID)&HookInGameUIUpdate, (LPVOID*)&g_origInGameUIUpdate, true);
+	installSigHook("GadgetButtonDrawInverseClock", kInverseClockSig,
+		(LPVOID)&HookInverseClock, (LPVOID*)&g_origInverseClock, true);
 	installSigHook("Keyboard::update", kKeyboardUpdateSig,
 		(LPVOID)&HookKeyboardUpdate, (LPVOID*)&g_origKeyboardUpdate, true);
 	installSigHook("Keyboard::createStreamMessages", kKeyboardStreamSig,

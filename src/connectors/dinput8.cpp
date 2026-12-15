@@ -1,7 +1,9 @@
-// dinput8 proxy: the game imports it, so this DLL loads on its own.
-// Forwards DirectInput8Create to the real system dinput8 (never to us).
+// dinput8 connector: loads fps-unlock.dll and forwards DirectInput8Create to
+// the real system dinput8.dll (never to us).
 
 #include <windows.h>
+
+#include "connector_common.h"
 
 typedef HRESULT(WINAPI* PFN_DirectInput8Create)(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN);
 
@@ -40,4 +42,14 @@ extern "C" HRESULT WINAPI DirectInput8Create(HINSTANCE hinst, DWORD version,
 	if (!fn)
 		return E_FAIL;
 	return fn(hinst, version, riidltf, out, outer);
+}
+
+BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
+{
+	if (reason == DLL_PROCESS_ATTACH)
+	{
+		DisableThreadLibraryCalls(inst);
+		loadFpsUnlockCore(inst);
+	}
+	return TRUE;
 }

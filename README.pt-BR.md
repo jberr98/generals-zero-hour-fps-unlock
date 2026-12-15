@@ -1,0 +1,154 @@
+# Desbloqueio de FPS para C&C Generals: Zero Hour (ZH 60 FPS+)
+
+**Idiomas:** [English](README.md) (principal) | [Español](README.es.md) | **Português (Brasil)**
+
+> **Versão beta (v0.1.0-beta).** Este projeto foi desenvolvido com auxílio de
+> inteligência artificial. É fornecido "como está", sem garantia de qualquer
+> tipo, e você o utiliza por sua conta e risco. Faça backup dos seus saves
+> antes de testar. Veja [DISCLAIMER.md](DISCLAIMER.md).
+
+Mod para **Command & Conquer: Generals – Zero Hour** (Steam `Game.dat`, build
+de 2025-02-20) que eleva a taxa de renderização até **240 FPS**, mantendo a
+simulação no tick lógico original de **30 Hz**.
+
+## Recursos
+
+- **Renderização até 240 FPS** (configurável) sem acelerar a simulação.
+- **Lógica fixa em 30 Hz** (velocidade vanilla e determinística).
+- **Relógio de animação W3D em tempo real**: animações rodam na taxa de
+  renderização em vez de dar saltos a 30 Hz.
+- **Interpolação entre ticks lógicos** para transformações de unidades e
+  estruturas, partículas (terra de explosões, fogo, fumaça), altura de
+  construção de edifícios e relógios de construção.
+- **Visuais controlados pelo mouse** (scroll da câmera, fantasma de colocação
+  de edifícios, arrasto/rotação) atualizados a cada frame, com velocidade de
+  scroll compensada para a vanilla.
+- **Tempos vanilla** para menus, UI em partida, auto-repetição do teclado,
+  física da carroceria de veículos, recuo de armas e ondas da costa.
+- **Telas de carregamento e multijogador** ficam intactos (100% vanilla).
+- **Núcleo + conectores**: um DLL núcleo (`fps-unlock.dll`) e conectores finos
+  (`dinput8.dll`, `winmm.dll`) para escolher um nome de DLL que não conflite
+  com outros mods na pasta do jogo.
+
+## Compatibilidade com GenTool
+
+**Esta beta NÃO é compatível com o GenTool** (seu proxy `d3d8.dll`). Remova ou
+desative temporariamente o GenTool antes de testar este mod. O GenTool tem seu
+próprio limitador de FPS e intercepta o mesmo caminho de renderização; o uso
+conjunto ainda não é suportado. A compatibilidade com GenTool está planejada
+para uma versão futura.
+
+## Instalação
+
+1. Baixe ou compile os arquivos:
+   - `fps-unlock.dll` — o núcleo do mod (obrigatório).
+   - Escolha **um** conector:
+     - `dinput8.dll` — conector padrão (encaminha `DirectInput8Create`).
+     - `winmm.dll` — conector alternativo (encaminha toda a tabela de exports
+       do WinMM). Use se outro mod já incluir seu próprio `dinput8.dll`.
+2. Copie `fps-unlock.dll` e o conector escolhido para a pasta do jogo, ao lado
+   de `Game.dat` / `Generals.exe`.
+3. Opcional: copie `fps-unlock.ini.example` como `fps-unlock.ini` na mesma
+   pasta e edite.
+4. Inicie o jogo normalmente.
+
+Apenas um conector é necessário. Eles podem coexistir, mas ambos carregam o
+mesmo núcleo. Para desinstalar, apague `fps-unlock.dll` e o DLL conector da
+pasta do jogo. Plugins `.asi` existentes na pasta do jogo continuam sendo
+carregados pelo núcleo.
+
+O log é gravado em `fps-unlock.log` ao lado do núcleo (ou em `%TEMP%` se a
+pasta do jogo for somente leitura).
+
+## Configuração (`fps-unlock.ini`)
+
+| Chave | Padrão | Descrição |
+| --- | --- | --- |
+| `TargetFps` | `240` | Limite de renderização (medido com QueryPerformanceCounter). |
+| `LogicHz` | `30` | Ticks de simulação por segundo (30 = vanilla; não altere). |
+| `DecoupleLogic` | `1` | Desacopla a lógica da renderização. |
+| `AnimationClock` | `1` | Relógio em tempo real para animações W3D. |
+| `UnlockDraw` | `1` | Ignora o limitador interno de desenho e ativa a interpolação. |
+
+## Conectores
+
+| DLL conector | Encaminha para DLL do sistema | Notas |
+| --- | --- | --- |
+| `dinput8.dll` | `DInput8.dll` (`DirectInput8Create`) | Padrão. Muito usado por loaders ASI; troque se houver conflito. |
+| `winmm.dll` | `winmm.dll` (todos os exports nomeados) | Boa alternativa se `dinput8.dll` já estiver em uso. |
+
+`fps-unlock.dll` é o único arquivo que instala hooks; os conectores apenas o
+carregam e encaminham as chamadas para `System32`.
+
+## Compatibilidade e problemas conhecidos (beta)
+
+- Testado com o `Game.dat` da Steam de 2025-02-20 (SHA256
+  `420FBA1D...83EA1`); outros executáveis não são suportados (o mod avisa no
+  log e se desativa se faltarem assinaturas obrigatórias).
+- Testado até 240 FPS de renderização / 30.0 ticks lógicos por segundo no mapa
+  shell; skirmish, campanha e desafio ainda precisam de testes visuais
+  completos.
+- Alguns efeitos de construção ainda podem mostrar passos ocasionais de 30 Hz
+  ou detalhes visuais estranhos (animações de produção de unidades e algumas
+  animações de construção de edifícios); o relógio de construção é interpolado
+  e permanece visível a cada frame.
+- O seguimento de câmera travada e o amortecimento de tremor de câmera ainda
+  são efeitos por frame e rodam mais rápido que o vanilla em FPS altos.
+- A opção `Save camera in replays` pode gravar mensagens extras de câmera em
+  FPS altos.
+- O multijogador é intencionalmente mantido vanilla.
+- A convivência com o GenTool não é suportada nesta beta (planejada).
+- Código assistido por IA pode conter erros; veja [DISCLAIMER.md](DISCLAIMER.md).
+
+## Compilação
+
+Requisitos: Windows, Visual Studio 2022 Build Tools (x86), PowerShell.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1
+```
+
+Saídas:
+
+- `bin\fps-unlock.dll` (núcleo)
+- `bin\connectors\dinput8.dll`
+- `bin\connectors\winmm.dll`
+
+Instalação com o script (grava na pasta do jogo; confirmar com `-Yes`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Yes -Connector dinput8
+# ou: -Connector winmm
+```
+
+`scripts\test.ps1` compila um host de 32 bits que carrega ambos os conectores e
+verifica seus exports e a degradação segura do núcleo fora do `Game.dat`.
+
+## Como funciona
+
+- `GameEngine::update` é conectado por assinatura binária ao carregar o DLL
+  (antes de outros mods inicializarem) e marca o ritmo de render com
+  QueryPerformanceCounter; `GameLogic::update` roda uma vez a cada 1/30 s.
+- `TheGameClient->UPDATE()` roda a cada frame para mouse, fantasma de colocação
+  e arrasto de câmera; o movimento de câmera scriptado do `W3DView` usa o delta
+  real do frame.
+- `WW3D::Sync` recebe um relógio de animação baseado em QPC.
+- Em cada draw, matrizes de objetos e campos de partículas são misturados
+  temporariamente entre o tick anterior e o atual, e os valores reais são
+  restaurados no final.
+- UI/input/física contados por frame (transições de UI, UI em partida, teclado,
+  física de veículos, recuo de armas) são limitados a ticks lógicos; os
+  relógios de construção são reaplicados e interpolados a cada frame.
+- Atualizações de terreno rodam uma vez por tick lógico; o tempo das ondas e as
+  velocidades de scroll/ajuste de câmera são compensados para o vanilla.
+
+Detalhes de offsets, assinaturas, armadilhas e receita de portabilidade em
+[`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md) (em inglês).
+
+## Créditos e licença
+
+O código do projeto é publicado sob a licença MIT; veja [LICENSE](LICENSE).
+`vendor/minhook` é o MinHook de Tsuda Kageyu (BSD-2-Clause, veja
+`vendor/minhook/LICENSE.txt`). Command & Conquer e Generals são marcas da
+Electronic Arts; este projeto não é afiliado nem endossado pela EA e não
+inclui nem redistribui assets do jogo.
