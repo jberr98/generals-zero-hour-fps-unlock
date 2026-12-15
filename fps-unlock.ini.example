@@ -4,10 +4,12 @@
 ; as "fps-unlock.ini" and edit the values.
 
 [fps]
-; Render frame rate cap (FPS).
+; Render frame rate cap (FPS). Keep this at or above the game's Game Speed
+; setting so the chosen logic rate can keep up.
 TargetFps=240
 
-; Simulation ticks per second. 30 = original game speed.
+; Fallback simulation ticks per second if the game does not report its own
+; speed. The skirmish Game Speed slider / scripts control it while active.
 LogicHz=30
 
 ; 1 = decouple logic from rendering (needed for more than 30 FPS without

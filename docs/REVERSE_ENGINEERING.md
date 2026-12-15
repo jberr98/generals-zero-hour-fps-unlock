@@ -124,9 +124,12 @@ Useful scripts:
 Active mode is `single player/shell && !loading && DecoupleLogic=1`
 (multiplayer untouched).
 
-1. **Logic stays at 30 Hz.** `HookEngineUpdate` accumulates real time and sets
-   `g_tickThisUpdate` once per `1/LogicHz`. `HookLogicUpdate` only forwards to
-   `GameLogic::update` on those iterations.
+1. **Logic follows the game speed (30 Hz default).** `HookEngineUpdate`
+   accumulates real time and sets `g_tickThisUpdate` once per `1/g_logicHz`:
+   `g_logicHz` comes from the game's `GameEngine::m_maxFPS` (`+0x8`, skirmish
+   Game Speed 15..60 / script FPS limit; `--` ticks every update, capped by
+   `TargetFps`). `HookLogicUpdate` only forwards to `GameLogic::update` on
+   those iterations. `LogicHz` in the INI is only a fallback.
 2. **The client runs every rendered frame.** `GameClient::update` runs at
    render rate so mouse updates, the building placement ghost, camera drag and
    UI handling are smooth. It also appends one `MSG_FRAME_TICK` per call; see
@@ -138,24 +141,27 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
    `Keyboard::createStreamMessages`) fails, the mod logs it and stays inactive
    (vanilla behavior) instead of running half-modded. Optional hooks (Sync,
    WaterTracks flush, transitions, calcPhysicsXform, ParticleSystemManager
-   update, adjustTransformMtx, handleClientRecoil) only disable their own
-   subsystem if they fail.
-3. **Render pacing.** The engine limiter computes `limit = (DWORD)(1000/fps - 1)`
+   update, adjustTransformMtx, handleClientRecoil, getTurretRotAndPitch,
+   drawTextEntryText, tree draw/topple) only disable their own subsystem if
+   they fail.
+4. **Render pacing.** The engine limiter computes `limit = (DWORD)(1000/fps - 1)`
    milliseconds (integer ms, with `timeGetTime` resolution), so `TargetFps=240`
-   gave ~328 FPS (3 ms period). In active mode `m_maxFPS` (`GameEngine+0x8`) is
-   set to 1000 (limiter disabled) and pacing is done with
-   `QueryPerformanceCounter` at the end of `HookEngineUpdate`. If another
-   limiter is active (e.g. GenTool's FPS Limit) the measured rate stays below
-   the target and a one-shot note is logged.
-4. **Draw limiter bypassed.** In `HookDraw` (`W3DDisplay::draw`) the
+   gave ~328 FPS (3 ms period). In active mode `GlobalData::m_useFpsLimit`
+   (`+0x14`) is saved on activation and cleared after each update (restored on
+   deactivation) so the execute-loop limiter is off without touching
+   `m_maxFPS`; pacing is done with `QueryPerformanceCounter` at the end of
+   `HookEngineUpdate`. If another limiter is active (e.g. GenTool's FPS Limit)
+   the measured rate stays below the target and a one-shot note is logged.
+5. **Draw limiter bypassed.** In `HookDraw` (`W3DDisplay::draw`) the
    `m_useFpsLimit` byte is cleared for the duration of the call and the
    `lastFrame` static (`0xA1AD3C`) is set to `0xFFFFFFFF` so `freezeTime` is
    false and the sub-frame spin loop never blocks logic.
-5. **Animation clock.** `HookSync` receives the draw's `syncTime` argument but
+6. **Animation clock.** `HookSync` receives the draw's `syncTime` argument but
    passes a QPC-based millisecond clock instead (`g_animTimeMs`), frozen while
-   `GameLogic::isGamePaused()` is true. W3D animations therefore advance every
-   rendered frame at real-time speed.
-6. **Transform interpolation (`src/interp.cpp`).** On every draw the drawable
+   `GameLogic::isGamePaused()` is true and scaled by `g_logicHz / 30` so
+   animations follow the game speed like vanilla. W3D animations therefore
+   advance every rendered frame at real-time speed.
+7. **Transform interpolation (`src/interp.cpp`).** On every draw the drawable
    list is walked; per object the matrix at `Object+8` is compared with the
    stored current matrix. When it changes (a logic tick), `prev=cur`, `cur=new`,
    `changeMs=tickTime`. The matrix written for rendering is
@@ -315,6 +321,37 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
   run once per logic tick. `SlowDeathBehavior::update` (unit corpses sinking
   and disappearing) is a GameLogic update and therefore stays 30 Hz; the tree
   toppling/sink bug was entirely in `W3DTreeBuffer::drawTrees`.
+- **Game Speed slider was ignored.** Skirmish Game Speed / script FPS limit is
+  stored in `GameEngine::m_maxFPS` (`this+0x8`); vanilla runs both client and
+  logic once per engine update at that rate. Forcing `m_maxFPS` to 30/1000 and
+  gating logic with a fixed 30 Hz accumulator broke it. Fix: never overwrite
+  `m_maxFPS`; read it each active frame as the requested logic rate (15..60;
+  slider `--` / >=1000 ticks every update, capped by `TargetFps`). Disable the
+  vanilla execute-loop limiter by saving `GlobalData::m_useFpsLimit` (+0x14)
+  on activation and clearing it after each active update (restore when active
+  ends); loading/menu/multiplayer keep vanilla pacing. Scale the animation
+  clock by `logicHzNow()/30` and use `logicHzNow()` in scroll, tree, wave,
+  particle, interpolation and recoil timing. `LogicHz` in the INI is fallback
+  only. Logs `gameSpeed: engineFps=N`.
+- **Blinking text caret ran 8x fast.** `drawTextEntryText` (`0x7C9DC0`)
+  increments static `Byte drawCnt` at `0xA4A198` (RVA `0x64A198`) on every
+  draw call and toggles the caret on `(drawCnt >> 3) & 1`. At 240 FPS that
+  blinked 8x too fast. Hook cancels the increment on non-tick frames so the
+  counter advances once per logic tick (30 Hz vanilla cadence).
+- **Weapon recoil and turret aiming stepped at 30 Hz.** `W3DModelDraw::
+  handleClientRecoil` (`0x7B3800`) had been tick-gated to fix 8x recoil.
+  Now it runs every rendered frame with `sub = dtMs * logicHz / 1000`
+  (clamped 1): temporarily scale each active recoil rate (`this+0x28` +
+  slot*0xC vector of 12-byte entries state+0/shift+4/rate+8) by `sub`, set
+  module data (`this+0x8`) damping (+0x5C) to `damping^sub` and settle (+0x60)
+  to `settle*sub`, call the original, restore, divide stored rates by `sub` and
+  fix the TINY_RECOIL threshold checks. Idle barrels (all state 0) take a fast
+  path with no scaling. `AIUpdateInterface::getTurretRotAndPitch` (`0x5D1BC0`)
+  is hooked only for calls returning inside `handleClientTurretPositioning`
+  (`0x7B35B0..0x7B3800`, render side): angle/pitch are interpolated between
+  tick times (shortest-arc angle, snap on >1.2 rad jumps); logic callers still
+  receive exact values. Vehicle body physics cache now also interpolates its
+  4 output floats between ticks instead of repeating the last tick value.
 - **Particles simulate at 30 Hz but are interpolated for rendering.**
   `ParticleSystemManager::update()` (`0x4CEA00`) returns immediately if
   `TheGameLogic->getFrame()` (`[TheGameLogic+0x3C]`) has not changed; it runs

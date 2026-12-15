@@ -5,7 +5,7 @@
 - **Name:** ZH 60 FPS+ (animation/transform decoupling)
 - **Slug / folder:** `zh-60fps`
 - **Goal:** Core DLL (`fps-unlock.dll`) + thin connector DLLs for C&C Generals: Zero Hour that decouple rendering and animations from the fixed 30 Hz logic tick, allowing 240 FPS without speeding up the simulation or breaking mods.
-- **Status:** beta published (`v0.1.1-beta`); continued development (GenTool compatibility next)
+- **Status:** beta published (`v0.1.2-beta`); continued development (GenTool compatibility next)
 - **Created:** 2026-12-14
 
 ## Stack
@@ -67,7 +67,7 @@ zh-60fps/
 | Build | `powershell -File scripts/build.ps1` |
 | Install | `powershell -File scripts/install.ps1 -Yes -Connector dinput8` (or `winmm`) |
 | Test host | `powershell -File scripts/test.ps1` |
-| Package release ZIP | `powershell -File scripts/package.ps1 -Version v0.1.1-beta` |
+| Package release ZIP | `powershell -File scripts/package.ps1 -Version v0.1.2-beta` |
 | Play test | launch `Game.dat` (or Steam) and open `fps-unlock.log` |
 
 ## Conventions
@@ -148,10 +148,13 @@ zh-60fps/
 - 2026-12-15 (beta release): unit build-clock cameo flickered because `GadgetButtonDrawInverseClock` (0x5AC930) sets `PushButtonData::drawClock` and the button draw clears it each frame while `InGameUI::update` ran only on ticks. Hook remembers active clocks, re-applies them every frame in `HookDraw`, and interpolates percent between ticks; pruned per InGameUI tick. Split into `fps-unlock.dll` core + connectors `dinput8.dll` and `winmm.dll` (full 192 named system winmm exports forwarded via naked stubs to System32\winmm.dll; incomplete proxy failed with 0xC0000139 due to mss32/bink imports). Renamed log to `fps-unlock.log`, INI to `fps-unlock.ini` (legacy `zh-60fps.ini` fallback). Published public beta v0.1.0-beta with README EN/ES/PT-BR, DISCLAIMER (AI assistance), MIT LICENSE; docs state GenTool not compatible yet. Beta known issues: some construction animations may still step at 30 Hz; full gameplay play-testing pending; camera lock/shake per-frame; replay camera extra messages.
 - 2026-12-15 (fourth round): terrain trees ran wind sway + toppling/sink/push-aside per rendered frame inside `W3DTreeBuffer::drawTrees` (0x787D90), so trees swayed like strong wind and toppled trees disappeared ~8x fast. Fix: scale `m_curSwayStep` (+0xB68D4, 10 types) by `logicHz/measuredRate` during the call; on non-tick frames snapshot/restore `TTree` motion fields (`m_trees=+0x4E58`, size 0xB4, count +0xB4AD8) and hook `updateTopplingTree` (0x7887D0) to skip non-tick fall integration. Sink frames +0xB0, pushAside +0x38/+0x3C, angular velocity +0x60, state +0x74, accumulation +0x78, matrix +0x80. Unit corpses are NOT affected: `SlowDeathBehavior::update` is a GameLogic update (30 Hz), and `GameClient::update` skips `Drawable::updateDrawable` while `m_frame` is unchanged (`lastFrame == m_frame`), so drawable fades/decal fades run once per tick.
 - 2026-12-15: launching `Game.dat` directly can crash during init (Steam DRM/context); use `steam://rungameid/2732960` for play tests. Direct launch worked earlier but is not reliable.
-- 2026-12-15: `v0.1.0-beta` was published with loose assets; after the tree timing fixes and ZIP packaging it was replaced by `v0.1.1-beta` (single `zh-60fps-v0.1.1-beta.zip`). Keep versions aligned when release assets change.
+- 2026-12-15: `v0.1.0-beta` was published with loose assets; after the tree timing fixes and ZIP packaging it was replaced by `v0.1.1-beta` (single ZIP). Later fixes bump the release to `v0.1.2-beta`. Keep versions aligned when release assets change.
+- 2026-12-15 (fifth round): skirmish Game Speed slider ignored because mod forced `GameEngine::m_maxFPS` (+0x8) to 1000/30 and fixed a 30 Hz logic accumulator. Fix: never overwrite `m_maxFPS`; read it each active frame as requested engine/logic rate (15..60; `--` = 1000 ticks every update, capped by `TargetFps`). Disable the vanilla execute-loop limiter by saving `GlobalData::m_useFpsLimit` (+0x14) on activation and clearing it after each active `GameEngine::update` (restore on deactivation); loading/non-active states keep vanilla pacing. Animation clock scaled by `logicHz/30`; scroll, tree sway, shore waves, particles, interpolation and recoil use dynamic `logicHzNow()`; `LogicHz` ini is fallback only. Logs `gameSpeed: engineFps=N`.
+  - Blinking text caret too fast: `drawTextEntryText` (0x7C9DC0) increments static Byte `drawCnt` at 0xA4A198 (RVA 0x64A198) per draw call; at 240 FPS blink ran 8x fast. Optional hook decrements the counter on non-tick frames so it advances once per logic tick.
+  - Battleship cannons (and other recoil/turret animations) still stepped at 30 Hz: `handleClientRecoil` (0x7B3800) had been tick-gated. Now continuous per frame with `sub = dtMs * logicHz / 1000` (clamped 1): temporarily scale recoil rates by `sub`, module data damping = `damping^sub` (+0x5C) and settle *sub (+0x60), restore after call, divide stored rates by sub and fix TINY_RECOIL threshold; structs: `m_weaponRecoilInfoVec` at this+0x28 (3 slots * 0xC vector), entries 12 bytes (state+0/shift+4/rate+8), module data pointer this+0x8, curState this+0x14, barrel-valid flag curState+0x103 bit 8; idle fast path avoids VirtualQuery. `AIUpdateInterface::getTurretRotAndPitch` (0x5D1BC0) hooked; only calls returning inside `handleClientTurretPositioning` (0x7B35B0..0x7B3800) get interpolated angle/pitch between tick times; logic calls get exact values. Phys cache now interpolates 4 floats prev/cur like build cache. All three new hooks are optional (non-essential). Verified shell map: `gameSpeed: engineFps=30`, 30 ticks/s, active recoil path and turret hooks observed in log. Skirmish speed 59 not directly play-tested yet.
 
 ## Out of scope
 
 - Rebuilding or redistributing the game or its assets.
-- Changing simulation behavior (logic must remain 30 Hz and deterministic).
+- Changing simulation behavior beyond the game's own speed setting (multiplayer stays vanilla).
 - Competitive multiplayer / anti-cheat.

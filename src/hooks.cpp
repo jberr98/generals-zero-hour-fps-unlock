@@ -3,9 +3,11 @@
 #include <windows.h>
 #include <MinHook.h>
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <intrin.h>
 
 #include "config.h"
 #include "interp.h"
@@ -110,10 +112,28 @@ const char* kKeyboardStreamSig =
 	"8B C1 8B 0D ? ? ? ? 85 C9 56 57 74 5D 8D 70 0C 8A 06 33 FF 84 C0";
 
 // W3DModelDraw::handleClientRecoil(): per-draw weapon recoil integration
-// (m_shift += rate, damping, settle, bone control). Runs on logic ticks only.
+// (m_shift += rate, damping, settle, bone control). Hooked to run with
+// real-time scaled fractions so it stays smooth at render rate.
 const char* kHandleRecoilSig =
 	"83 EC 4C 8B 41 08 8B 51 14 89 44 24 08 F6 82 03 01 00 00 08 "
 	"89 4C 24 00 0F 84 ? ? ? ? 53 55 56 57 33 ED";
+
+// AIUpdateInterface::getTurretRotAndPitch(WhichTurretType, Real*, Real*):
+// writes the logic turret angle (+0x1c of TurretAI) and pitch (+0x20).
+// Interpolated only for the render-side caller (handleClientTurretPositioning).
+const char* kGetTurretRotSig =
+	"56 8B 74 24 08 8B 84 B1 D0 01 00 00 85 C0 74 ? 8B 54 24 0C 85 D2 "
+	"74 ? D9 40 1C D9 1A 8B 44 24 10 85 C0 74 ? 8B 8C B1 D0 01 00 00 "
+	"D9 41 20 D9 18 B0 01 5E C2 0C 00";
+
+// drawTextEntryText(...): static helper in W3DTextEntry.cpp that draws the
+// blinking text caret. Its static Byte drawCnt advances per call; at 240 FPS
+// the caret blinks 8x too fast, so the hook cancels the increment on non-tick
+// frames.
+const char* kTextEntryTextSig =
+	"6A FF 68 ? ? ? ? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 "
+	"83 EC 2C 53 55 56 57 8B 7C 24 4C 8B CF E8 ? ? ? ? 51 8B E8 8B 75 00 "
+	"8B CC 89 64 24 1C 33 DB";
 
 // W3DModelDraw::adjustTransformMtx(Matrix3D&): applies model offsets and the
 // construction-percent Z translation. Hooked to interpolate the construction
@@ -253,6 +273,11 @@ using RecoilFn = void(__fastcall*)(void* self, void* edx);
 RecoilFn g_origHandleRecoil = nullptr;
 using AdjustTransformFn = void(__fastcall*)(void* self, void* edx, void* mtx);
 AdjustTransformFn g_origAdjustTransform = nullptr;
+using GetTurretRotFn = unsigned char(__fastcall*)(void* self, void* edx, int turret, float* angle, float* pitch);
+GetTurretRotFn g_origGetTurretRotAndPitch = nullptr;
+using DrawTextEntryFn = void(__cdecl*)(void* window, void* instData, int textColor, int textDropColor,
+	int compositeColor, int compositeDropColor, int x, int y, int width, int fontHeight);
+DrawTextEntryFn g_origDrawTextEntryText = nullptr;
 
 struct BuildCacheEntry
 {
@@ -324,13 +349,64 @@ bool g_calcPhysicsHooked = false;
 struct PhysCacheEntry
 {
 	void* drawable;
-	float totals[4];
+	float prev[4];
+	float cur[4];
+	double changeMs;
 	bool valid;
 };
 constexpr int kPhysSlots = 2048;
 PhysCacheEntry g_physCache[kPhysSlots];
 int g_lastLoadScreen = -1;
 int g_lastFpsLimit = -1;
+
+// Current logic rate while active: follows the game's engine FPS setting
+// (skirmish Game Speed slider / scripts) and is capped by TargetFps.
+double g_logicHz = (double)cfg::kLogicHz;
+bool g_useFpsLimitSaved = false;
+unsigned char g_vanillaUseFpsLimit = 0;
+int g_lastLoggedEngineFps = -1;
+
+// W3DModelDraw offsets and per-frame recoil timing (time-scaled client-only
+// recoil integration). Layout verified from handleClientRecoil 0x7B3800.
+constexpr int kModelDrawModuleDataOffset = 0x08;
+constexpr int kModelDrawCurStateOffset = 0x14;
+constexpr int kModelDrawRecoilVecOffset = 0x28;
+constexpr int kRecoilVecStride = 0x0C;
+constexpr int kRecoilEntrySize = 0x0C;
+constexpr int kModelDataMaxRecoilOffset = 0x58;
+constexpr int kModelDataRecoilDampingOffset = 0x5C;
+constexpr int kModelDataRecoilSettleOffset = 0x60;
+struct RecoilScaledEntry
+{
+	float* shiftPtr;
+	float* ratePtr;
+	int* statePtr;
+	int prevState;
+};
+constexpr int kMaxScaledRecoil = 64;
+RecoilScaledEntry g_recoilScaled[kMaxScaledRecoil];
+int g_recoilScaledCount = 0;
+double g_recoilSub = 0.0;
+bool g_recoilClockValid = false;
+double g_lastRecoilDrawMs = 0.0;
+
+// Renderer-side turret angle interpolation (AIUpdateInterface::getTurretRotAndPitch).
+// The render return address lies inside handleClientTurretPositioning.
+constexpr uintptr_t kTurretPositioningRva = 0x3B35B0;
+constexpr uintptr_t kTurretPositioningEndRva = 0x3B3800;
+struct TurretCacheEntry
+{
+	void* ai;
+	int turret;
+	bool initialized;
+	float prevAngle;
+	float curAngle;
+	float prevPitch;
+	float curPitch;
+	double changeMs;
+};
+constexpr int kTurretSlots = 2048;
+TurretCacheEntry g_turretCache[kTurretSlots];
 
 using SyncFn = void(__cdecl*)(unsigned int);
 SyncFn g_origSync = nullptr;
@@ -369,6 +445,11 @@ uint64_t g_engineCalls = 0;
 uint64_t g_logicTicks = 0;
 int g_lastFrameLenMs = 0;
 DWORD g_lastReport = 0;
+
+double logicHzNow()
+{
+	return g_logicHz > 0.0 ? g_logicHz : (double)g_opt.logicHz;
+}
 
 bool isReadable(const void* p, size_t n)
 {
@@ -635,7 +716,7 @@ void __fastcall HookParticleManagerUpdate(void* self, void* edx)
 
 	g_origParticleManagerUpdate(self, edx);
 
-	const double stepMs = 1000.0 / (double)g_opt.logicHz;
+	const double stepMs = 1000.0 / logicHzNow();
 	const double changeMs = g_tickClockValid ? g_tickTimeMs : g_drawNowMs;
 	double alpha = (g_drawNowMs - changeMs) / stepMs;
 	if (!(alpha > 0.0))
@@ -732,7 +813,7 @@ void __fastcall HookAdjustTransform(void* self, void* edx, void* mtx)
 			}
 			if (e->prev != e->cur)
 			{
-				const double stepMs = 1000.0 / (double)g_opt.logicHz;
+				const double stepMs = 1000.0 / logicHzNow();
 				double alpha = (g_drawNowMs - e->changeMs) / stepMs;
 				if (!(alpha > 0.0))
 					alpha = 0.0;
@@ -755,9 +836,229 @@ void __fastcall HookAdjustTransform(void* self, void* edx, void* mtx)
 
 void __fastcall HookHandleRecoil(void* self, void* edx)
 {
-	if (g_activeState == 1 && !g_tickThisUpdate)
+	if (g_activeState != 1 || !self)
+	{
+		if (self)
+			g_origHandleRecoil(self, edx);
 		return;
+	}
+	void* curState = *(void**)((char*)self + kModelDrawCurStateOffset);
+	if (!curState || (*(unsigned char*)((char*)curState + 0x103) & 8) == 0)
+		return; // original early-out: no barrels in current state
+
+	const double sub = g_recoilSub;
+	if (sub >= 0.999)
+	{
+		g_origHandleRecoil(self, edx);
+		return;
+	}
+	if (!(sub > 0.0001))
+	{
+		// First active frame (no frame delta yet): keep old tick-only fallback.
+		if (g_tickThisUpdate)
+			g_origHandleRecoil(self, edx);
+		return;
+	}
+
+	// Collect active recoil entries (IDLE=0, RECOIL_START=1, RECOIL=2,
+	// SETTLE=3). Pre-scale active recoil rates by sub so the original step
+	// advances by rate*sub; stored rates are restored after the call.
+	g_recoilScaledCount = 0;
+	bool anyRecoil = false;
+	bool anySettle = false;
+	for (int wslot = 0; wslot < 3; wslot++)
+	{
+		char* vec = (char*)self + kModelDrawRecoilVecOffset + wslot * kRecoilVecStride;
+		char* begin = *(char**)vec;
+		char* end = *(char**)(vec + 4);
+		if (!begin || end <= begin)
+			continue;
+		const size_t bytes = (size_t)(end - begin);
+		if ((bytes % kRecoilEntrySize) != 0)
+			continue;
+		const int count = (int)(bytes / kRecoilEntrySize);
+		for (int i = 0; i < count; i++)
+		{
+			char* rec = begin + (size_t)i * kRecoilEntrySize;
+			const int state = *(int*)rec;
+			if (state == 3)
+			{
+				anySettle = true;
+			}
+			else if (state == 1 || state == 2)
+			{
+				anyRecoil = true;
+				if (g_recoilScaledCount < kMaxScaledRecoil)
+				{
+					RecoilScaledEntry& s = g_recoilScaled[g_recoilScaledCount++];
+					s.shiftPtr = (float*)(rec + 4);
+					s.ratePtr = (float*)(rec + 8);
+					s.statePtr = (int*)rec;
+					s.prevState = state;
+					*s.ratePtr = *s.ratePtr * (float)sub;
+				}
+			}
+		}
+	}
+
+	if (!anyRecoil && !anySettle)
+	{
+		// All barrels idle: no state evolution, just let the original apply
+		// the (zero) bone transforms like vanilla.
+		g_origHandleRecoil(self, edx);
+		return;
+	}
+
+	float* modData = (float*)(*(void**)((char*)self + kModelDrawModuleDataOffset));
+	if (!modData)
+	{
+		// Restore any pre-scaled rates; fallback to tick-only.
+		for (int i = 0; i < g_recoilScaledCount; i++)
+			*g_recoilScaled[i].ratePtr /= (float)sub;
+		g_recoilScaledCount = 0;
+		if (g_tickThisUpdate)
+			g_origHandleRecoil(self, edx);
+		return;
+	}
+	char* md = (char*)modData;
+	const float maxRecoil = *(float*)(md + kModelDataMaxRecoilOffset);
+	const float oldDamping = *(float*)(md + kModelDataRecoilDampingOffset);
+	const float oldSettle = *(float*)(md + kModelDataRecoilSettleOffset);
+	float dampEff = oldDamping;
+	if (anyRecoil)
+	{
+		if (oldDamping > 0.0f && oldDamping < 1.0f)
+			dampEff = powf(oldDamping, (float)sub);
+		else if (oldDamping >= 1.0f)
+			dampEff = 1.0f;
+		else
+			dampEff = 0.0f;
+		*(float*)(md + kModelDataRecoilDampingOffset) = dampEff;
+	}
+	*(float*)(md + kModelDataRecoilSettleOffset) = oldSettle * (float)sub;
 	g_origHandleRecoil(self, edx);
+	if (anyRecoil)
+		*(float*)(md + kModelDataRecoilDampingOffset) = oldDamping;
+	*(float*)(md + kModelDataRecoilSettleOffset) = oldSettle;
+
+	// Undo the rate scaling and fix the TINY_RECOIL threshold checks, which
+	// saw the sub-scaled rate inside the original.
+	const float tiny = 0.01f;
+	for (int i = 0; i < g_recoilScaledCount; i++)
+	{
+		RecoilScaledEntry& s = g_recoilScaled[i];
+		const float trueRate = *s.ratePtr / (float)sub;
+		*s.ratePtr = trueRate;
+		const int newState = *s.statePtr;
+		const float shift = *s.shiftPtr;
+		if (newState == 3 && s.prevState != 3 && shift < maxRecoil - 1e-4f)
+		{
+			if (fabsf(trueRate) >= tiny)
+				*s.statePtr = s.prevState;
+		}
+		else if ((newState == 1 || newState == 2) &&
+			shift < maxRecoil - 1e-4f && fabsf(trueRate) < tiny)
+		{
+			*s.statePtr = 3;
+		}
+	}
+	g_recoilScaledCount = 0;
+}
+
+TurretCacheEntry* turretCacheFind(void* ai, int turret, bool create)
+{
+	uint32_t idx = (uint32_t)((((uintptr_t)ai >> 4) * 2654435761u) ^
+		((uint32_t)turret * 2246822519u)) & (kTurretSlots - 1);
+	for (int i = 0; i < kTurretSlots; i++)
+	{
+		TurretCacheEntry& e = g_turretCache[idx];
+		if (e.ai == ai && e.turret == turret)
+			return &e;
+		if (e.ai == nullptr)
+		{
+			if (!create)
+				return nullptr;
+			memset(&e, 0, sizeof(e));
+			e.ai = ai;
+			e.turret = turret;
+			return &e;
+		}
+		idx = (idx + 1) & (kTurretSlots - 1);
+	}
+	return nullptr;
+}
+
+// AIUpdateInterface::getTurretRotAndPitch(): logic still reads the exact
+// values; only calls from W3DModelDraw::handleClientTurretPositioning get
+// render interpolation between logic ticks.
+unsigned char __fastcall HookGetTurretRotAndPitch(void* self, void* edx, int turret, float* angle, float* pitch)
+{
+	const unsigned char r = g_origGetTurretRotAndPitch(self, edx, turret, angle, pitch);
+	if (g_activeState != 1 || !r || !self || turret < 0 || turret >= 8)
+		return r;
+	const uintptr_t ret = (uintptr_t)_ReturnAddress();
+	if (ret < g_base + kTurretPositioningRva || ret >= g_base + kTurretPositioningEndRva)
+		return r;
+	if (!angle || !pitch)
+		return r;
+
+	TurretCacheEntry* e = turretCacheFind(self, turret, true);
+	if (!e)
+		return r;
+	const float curAngle = *angle;
+	const float curPitch = *pitch;
+	const double stepMs = 1000.0 / logicHzNow();
+	const double changeMs = g_tickClockValid ? g_tickTimeMs : g_drawNowMs;
+	if (!e->initialized)
+	{
+		e->prevAngle = e->curAngle = curAngle;
+		e->prevPitch = e->curPitch = curPitch;
+		e->changeMs = changeMs;
+		e->initialized = true;
+		return r;
+	}
+	if (curAngle != e->curAngle || curPitch != e->curPitch)
+	{
+		float da = curAngle - e->curAngle;
+		while (da > 3.14159265f) da -= 6.2831853f;
+		while (da < -3.14159265f) da += 6.2831853f;
+		if (fabsf(da) > 1.2f || fabsf(curPitch - e->curPitch) > 1.2f)
+		{
+			e->prevAngle = e->curAngle = curAngle;
+			e->prevPitch = e->curPitch = curPitch;
+		}
+		else
+		{
+			e->prevAngle = e->curAngle;
+			e->prevPitch = e->curPitch;
+			e->curAngle = curAngle;
+			e->curPitch = curPitch;
+		}
+		e->changeMs = changeMs;
+	}
+	double alpha = (g_drawNowMs - e->changeMs) / stepMs;
+	if (!(alpha > 0.0)) alpha = 0.0;
+	if (alpha > 1.0) alpha = 1.0;
+	float da = e->curAngle - e->prevAngle;
+	while (da > 3.14159265f) da -= 6.2831853f;
+	while (da < -3.14159265f) da += 6.2831853f;
+	*angle = e->prevAngle + da * (float)alpha;
+	*pitch = e->prevPitch + (e->curPitch - e->prevPitch) * (float)alpha;
+	return r;
+}
+
+// drawTextEntryText(): cancel the per-call caret blink counter increment on
+// intermediate render frames so the caret blinks at the vanilla 30 Hz rate.
+void __cdecl HookDrawTextEntryText(void* window, void* instData, int textColor, int textDropColor,
+	int compositeColor, int compositeDropColor, int x, int y, int width, int fontHeight)
+{
+	g_origDrawTextEntryText(window, instData, textColor, textDropColor,
+		compositeColor, compositeDropColor, x, y, width, fontHeight);
+	if (g_activeState == 1 && !g_tickThisUpdate)
+	{
+		unsigned char* counter = (unsigned char*)(g_base + cfg::kTextEntryBlinkCounter);
+		(*counter)--;
+	}
 }
 
 void logHookFailure(const char* name, void* target, MH_STATUS st)
@@ -874,9 +1175,10 @@ void updateScrollScale(char* gd)
 	if (!gd || !g_scrollSaved)
 		return;
 	double rate = g_measuredRate;
-	if (rate < (double)g_opt.logicHz)
-		rate = (double)g_opt.logicHz;
-	const float factor = (float)((double)g_opt.logicHz / rate);
+	const double hz = logicHzNow();
+	if (rate < hz)
+		rate = hz;
+	const float factor = (float)(hz / rate);
 	*(float*)(gd + cfg::kHorizontalScrollSpeedFactorOffset) = g_vanillaHScroll * factor;
 	*(float*)(gd + cfg::kVerticalScrollSpeedFactorOffset) = g_vanillaVScroll * factor;
 	*(float*)(gd + cfg::kScrollAmountCutoffOffset) = g_vanillaScrollCutoff * factor;
@@ -961,7 +1263,7 @@ void __cdecl HookSync(unsigned int gameTime)
 				paused = ((PausedFn)(g_base + cfg::kGameLogicIsPaused))(logic, nullptr) != 0;
 			}
 			if (!paused)
-				g_animTimeMs += dtMs;
+				g_animTimeMs += dtMs * (logicHzNow() / (double)cfg::kLogicHz);
 			g_dbgPaused = paused ? 1 : 0;
 		}
 	}
@@ -995,7 +1297,22 @@ void __fastcall HookDraw(void* self, void* edx)
 	QueryPerformanceCounter(&now);
 	const double nowMs = qpcToMs(now);
 	g_drawNowMs = nowMs;
-	const double stepMs = 1000.0 / (double)g_opt.logicHz;
+	if (g_recoilClockValid)
+	{
+		double dtMs = nowMs - g_lastRecoilDrawMs;
+		if (dtMs < 0.0) dtMs = 0.0;
+		if (dtMs > 100.0) dtMs = 100.0;
+		double sub = dtMs * logicHzNow() / 1000.0;
+		if (sub > 1.0) sub = 1.0;
+		g_recoilSub = sub;
+	}
+	else
+	{
+		g_recoilClockValid = true;
+		g_recoilSub = 0.0;
+	}
+	g_lastRecoilDrawMs = nowMs;
+	const double stepMs = 1000.0 / logicHzNow();
 	g_particlePatchFrame++;
 	particleInterpApply(nowMs, stepMs);
 	if (g_origInverseClock)
@@ -1154,9 +1471,10 @@ void __fastcall HookTreeDraw(void* self, void* edx, void* camera, void* lights)
 		snapshotTreeMotions(self);
 
 	double rate = g_measuredRate;
-	if (rate < (double)g_opt.logicHz)
-		rate = (double)g_opt.logicHz;
-	const float factor = (float)((double)g_opt.logicHz / rate);
+	const double hz = logicHzNow();
+	if (rate < hz)
+		rate = hz;
+	const float factor = (float)(hz / rate);
 	bool scaled = factor < 0.999f;
 	float oldSteps[kTreeSwayTypes];
 	float scaledSteps[kTreeSwayTypes];
@@ -1299,39 +1617,61 @@ PhysCacheEntry* physFind(void* drawable, bool create)
 // Drawable::calcPhysicsXform(PhysicsXformInfo&): client-only spring/damper
 // simulation for vehicle body wobble (wheels, treads, hover, thrust). It is
 // called from Drawable::draw once per rendered frame and integrates its state
-// per call, so at 240 FPS the wobble runs 8x too fast. Run it once per logic
-// tick and reuse the cached result on intermediate frames.
+// per call, so at 240 FPS the wobble runs 8x too fast. Run the simulation once
+// per logic tick, then interpolate the 4 output floats between ticks for
+// smooth rendering.
 unsigned char __fastcall HookCalcPhysicsXform(void* self, void* edx, void* info)
 {
-	if (g_activeState == 1 && !g_tickThisUpdate)
+	if (g_activeState != 1)
+		return g_origCalcPhysicsXform(self, edx, info);
+
+	if (!g_tickThisUpdate)
 	{
 		PhysCacheEntry* e = physFind(self, false);
-		if (e && e->valid)
-		{
-			memcpy(info, e->totals, sizeof(e->totals));
-			return 1;
-		}
-		return 0;
+		if (!e || !e->valid)
+			return 0;
+		double alpha = (g_drawNowMs - e->changeMs) / (1000.0 / logicHzNow());
+		if (!(alpha > 0.0)) alpha = 0.0;
+		if (alpha > 1.0) alpha = 1.0;
+		float out[4];
+		for (int i = 0; i < 4; i++)
+			out[i] = e->prev[i] + (e->cur[i] - e->prev[i]) * (float)alpha;
+		memcpy(info, out, sizeof(out));
+		return 1;
 	}
 
-	const unsigned char r = g_origCalcPhysicsXform(self, edx, info);
-	if (g_activeState == 1)
+	float next[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+	const unsigned char r = g_origCalcPhysicsXform(self, edx, next);
+	PhysCacheEntry* e = physFind(self, true);
+	if (!e)
 	{
-		PhysCacheEntry* e = physFind(self, true);
-		if (e)
-		{
-			if (r)
-			{
-				memcpy(e->totals, info, sizeof(e->totals));
-				e->valid = true;
-			}
-			else
-			{
-				e->valid = false;
-			}
-		}
+		if (r)
+			memcpy(info, next, sizeof(next));
+		return r;
 	}
-	return r;
+	if (!r)
+	{
+		e->valid = false;
+		return r;
+	}
+	if (e->valid && memcmp(next, e->cur, sizeof(next)) != 0)
+	{
+		memcpy(e->prev, e->cur, sizeof(next));
+		memcpy(e->cur, next, sizeof(next));
+	}
+	else if (!e->valid)
+	{
+		memcpy(e->prev, next, sizeof(next));
+		memcpy(e->cur, next, sizeof(next));
+		e->valid = true;
+	}
+	else
+	{
+		memcpy(e->prev, e->cur, sizeof(next));
+	}
+	e->changeMs = g_drawNowMs;
+	memcpy(info, e->prev, sizeof(next));
+	return 1;
 }
 
 // Rescales in-progress frame-counted scripted camera animations (rotate,
@@ -1395,8 +1735,8 @@ void __fastcall HookWaterFlush(void* self, void* edx, void* rinfo)
 			g_waveLastMs = nowMs;
 			if (dtMs < 0.0) dtMs = 0.0;
 			if (dtMs > 100.0) dtMs = 100.0;
-			// Vanilla advances 33 ms per 30 Hz tick = 990 ms per real second.
-			g_waveAccum += dtMs * (33.0 * (double)g_opt.logicHz / 1000.0);
+			// Vanilla advances 33 ms per engine update (30 Hz at default speed).
+			g_waveAccum += dtMs * (33.0 * logicHzNow() / 1000.0);
 			int step = (int)g_waveAccum;
 			if (step > 33) step = 33;
 			if (step < 0) step = 0;
@@ -1449,6 +1789,11 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 		{
 			if (prevState != 1)
 			{
+				if (gd && !g_useFpsLimitSaved)
+				{
+					g_vanillaUseFpsLimit = gd[cfg::kUseFpsLimitOffset];
+					g_useFpsLimitSaved = true;
+				}
 				rescaleViewCameraAnimations(33.0 / activeFrameMs);
 				saveScrollValues(gd);
 				g_measuredRate = (double)g_opt.targetFps;
@@ -1458,6 +1803,11 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 		}
 		else if (prevState == 1)
 		{
+			if (gd && g_useFpsLimitSaved)
+			{
+				gd[cfg::kUseFpsLimitOffset] = g_vanillaUseFpsLimit;
+				g_useFpsLimitSaved = false;
+			}
 			rescaleViewCameraAnimations(activeFrameMs / 33.0);
 			restoreScrollValues(gd);
 		}
@@ -1470,6 +1820,12 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 		g_drawNowMs = 0.0;
 		g_clockCount = 0;
 		g_clockGen = 1;
+		g_logicHz = (double)g_opt.logicHz;
+		g_lastLoggedEngineFps = -1;
+		g_recoilClockValid = false;
+		g_recoilSub = 0.0;
+		g_recoilScaledCount = 0;
+		memset(g_turretCache, 0, sizeof(g_turretCache));
 		physCacheReset();
 		buildCacheReset();
 		particleInterpReset();
@@ -1492,43 +1848,82 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 		}
 	}
 
-	// Multiplayer is untouched. During loading, vanilla pacing (30).
-	// While active the engine limiter is disabled (its integer-ms formula
-	// cannot hit 240 exactly) and pacing is done with QPC at the end.
-	if (network == nullptr && g_opt.decoupleLogic)
-		*(int*)((char*)self + cfg::kMaxFpsOffset) = active ? 1000 : cfg::kLogicHz;
-
+	// Multiplayer is untouched. Loading/non-active states keep the game's
+	// vanilla pacing (m_maxFPS). While active the engine limiter is disabled
+	// through m_useFpsLimit (its integer-ms formula cannot hit 240 exactly)
+	// and pacing is done with QPC at the end. m_maxFPS is never overwritten so
+	// the skirmish Game Speed slider / scripts remain readable as the logic Hz.
 	LARGE_INTEGER now;
 	QueryPerformanceCounter(&now);
 	const double nowMs = qpcToMs(now);
 
 	if (active)
 	{
+		if (gd && !g_useFpsLimitSaved)
+		{
+			g_vanillaUseFpsLimit = gd[cfg::kUseFpsLimitOffset];
+			g_useFpsLimitSaved = true;
+		}
+		int engineFps = cfg::kLogicHz;
+		if (self && isReadable((char*)self + cfg::kMaxFpsOffset, 4))
+			engineFps = *(int*)((char*)self + cfg::kMaxFpsOffset);
+		if (engineFps != g_lastLoggedEngineFps)
+		{
+			g_lastLoggedEngineFps = engineFps;
+			logLine("gameSpeed: engineFps=%d", engineFps);
+		}
+		const double requestedHz = engineFps > 0 ? (double)engineFps : (double)g_opt.logicHz;
+		const bool unlimited = engineFps > 0 && engineFps >= g_opt.targetFps;
+		if (unlimited)
+		{
+			double measured = g_measuredRate;
+			if (!(measured > 1.0) || measured > (double)g_opt.targetFps)
+				measured = (double)g_opt.targetFps;
+			g_logicHz = measured;
+		}
+		else
+		{
+			g_logicHz = requestedHz;
+		}
+		if (!(g_logicHz > 0.0))
+			g_logicHz = (double)g_opt.logicHz;
+
 		double dtMs = 1000.0 / (double)g_opt.targetFps;
+		bool firstClockFrame = false;
 		if (g_clockValid)
 		{
 			dtMs = nowMs - g_lastUpdateMs;
 			if (dtMs < 0.0) dtMs = 0.0;
 			if (dtMs > 250.0) dtMs = 250.0;
-			g_accumSec += dtMs / 1000.0;
 		}
 		else
 		{
 			g_clockValid = true;
+			firstClockFrame = true;
 			g_tickTimeMs = nowMs;
 			g_tickClockValid = true;
 		}
 		g_lastUpdateMs = nowMs;
 
-		// One client+logic tick per 1/LogicHz step, even though rendering runs
-		// much faster.
-		const double step = 1.0 / (double)g_opt.logicHz;
-		g_tickThisUpdate = g_accumSec >= step;
-		if (g_tickThisUpdate)
+		// One client+logic tick per 1/gameSpeed step, even though rendering
+		// runs much faster. "No FPS limit" (>= TargetFps) ticks every update.
+		if (unlimited)
 		{
-			g_accumSec -= step;
-			if (g_accumSec > step)
-				g_accumSec = step; // avoid spiral after a hitch
+			g_accumSec = 0.0;
+			g_tickThisUpdate = true;
+		}
+		else
+		{
+			if (!firstClockFrame)
+				g_accumSec += dtMs / 1000.0;
+			const double step = 1.0 / g_logicHz;
+			g_tickThisUpdate = g_accumSec >= step;
+			if (g_tickThisUpdate)
+			{
+				g_accumSec -= step;
+				if (g_accumSec > step)
+					g_accumSec = step; // avoid spiral after a hitch
+			}
 		}
 
 		// Feed the real frame delta: waypoint camera paths add
@@ -1563,6 +1958,11 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 	}
 
 	g_origEngineUpdate(self, edx);
+
+	// Keep the vanilla execute-loop limiter off while active so the QPC
+	// target render rate is the only cap. Restored when active mode ends.
+	if (g_activeState == 1 && gd)
+		gd[cfg::kUseFpsLimitOffset] = 0;
 
 	reportLoop();
 
@@ -1713,6 +2113,10 @@ bool installHooks()
 		(LPVOID)&HookAdjustTransform, (LPVOID*)&g_origAdjustTransform, false);
 	installSigHook("W3DModelDraw::handleClientRecoil", kHandleRecoilSig,
 		(LPVOID)&HookHandleRecoil, (LPVOID*)&g_origHandleRecoil, false);
+	installSigHook("AIUpdateInterface::getTurretRotAndPitch", kGetTurretRotSig,
+		(LPVOID)&HookGetTurretRotAndPitch, (LPVOID*)&g_origGetTurretRotAndPitch, false);
+	installSigHook("drawTextEntryText", kTextEntryTextSig,
+		(LPVOID)&HookDrawTextEntryText, (LPVOID*)&g_origDrawTextEntryText, false);
 
 	if (g_hooksFailed)
 		logLine("required hooks failed; high-FPS mode disabled (vanilla behavior kept)");

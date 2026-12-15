@@ -69,6 +69,10 @@ constexpr int kMaxFpsOffset = 0x8;
 constexpr uintptr_t kLastFrame         = 0x61AD3C; // static lastFrame
 constexpr uintptr_t kFrameLengthInMsec = 0x61C554; // TheW3DFrameLengthInMsec
 
+// Text-entry caret blink counter (static Byte drawCnt in W3DTextEntry.cpp,
+// incremented once per drawTextEntryText call; blink toggles every 8 calls).
+constexpr uintptr_t kTextEntryBlinkCounter = 0x64A198;
+
 // GameLogic::isGamePaused(void) const (direct call in GameEngine::update).
 constexpr uintptr_t kGameLogicIsPaused = 0xA4590;
 

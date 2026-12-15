@@ -2,21 +2,28 @@
 
 **Idiomas:** [English](README.md) (principal) | [Español](README.es.md) | **Português (Brasil)**
 
-> **Versão beta (v0.1.1-beta).** Este projeto foi desenvolvido com auxílio de
+> **Versão beta (v0.1.2-beta).** Este projeto foi desenvolvido com auxílio de
 > inteligência artificial. É fornecido "como está", sem garantia de qualquer
 > tipo, e você o utiliza por sua conta e risco. Faça backup dos seus saves
 > antes de testar. Veja [DISCLAIMER.md](DISCLAIMER.md).
 
 Mod para **Command & Conquer: Generals – Zero Hour** (Steam `Game.dat`, build
 de 2025-02-20) que eleva a taxa de renderização até **240 FPS**, mantendo a
-simulação no tick lógico original de **30 Hz**.
+simulação na velocidade vanilla (o tick lógico original de **30 Hz** por
+padrão; o ajuste de velocidade da escaramuça continua funcionando).
 
 ## Recursos
 
-- **Renderização até 240 FPS** (configurável) sem acelerar a simulação.
-- **Lógica fixa em 30 Hz** (velocidade vanilla e determinística).
+- **Renderização até 240 FPS** (configurável) sem acelerar a simulação além do
+  ajuste de velocidade do próprio jogo.
+- **A lógica segue a velocidade do jogo** (30 Hz por padrão: ritmo vanilla
+  determinístico; o ajuste Game Speed da escaramuça e mudanças de FPS por
+  script funcionam e escalam lógica, animações e efeitos como no vanilla,
+  limitados por `TargetFps` para "sem limite").
 - **Relógio de animação W3D em tempo real**: animações rodam na taxa de
   renderização em vez de dar saltos a 30 Hz.
+- **Recuo de armas e rotação de torretas suaves** (recuo escalado por tempo
+  real e interpolação do ângulo da torreta entre ticks lógicos).
 - **Interpolação entre ticks lógicos** para transformações de unidades e
   estruturas, partículas (terra de explosões, fogo, fumaça), altura de
   construção de edifícios e relógios de construção.
@@ -25,7 +32,7 @@ simulação no tick lógico original de **30 Hz**.
   scroll compensada para a vanilla.
 - **Tempos vanilla** para menus, UI em partida, auto-repetição do teclado,
   física da carroceria de veículos, recuo de armas, vento, queda e afundamento
-  de árvores e ondas da costa.
+  de árvores, piscar do cursor de texto e ondas da costa.
 - **Telas de carregamento e multijogador** ficam intactos (100% vanilla).
 - **Objetivo de compatibilidade com mods**: busca compatibilidade completa
   com outros mods (não altera dados do jogo, usa assinaturas binárias,
@@ -74,7 +81,7 @@ pasta do jogo for somente leitura).
 | Chave | Padrão | Descrição |
 | --- | --- | --- |
 | `TargetFps` | `240` | Limite de renderização (medido com QueryPerformanceCounter). |
-| `LogicHz` | `30` | Ticks de simulação por segundo (30 = vanilla; não altere). |
+| `LogicHz` | `30` | Taxa lógica de reserva se o jogo não informar uma; o ajuste Game Speed da escaramuça / scripts controlam em modo ativo. |
 | `DecoupleLogic` | `1` | Desacopla a lógica da renderização. |
 | `AnimationClock` | `1` | Relógio em tempo real para animações W3D. |
 | `UnlockDraw` | `1` | Ignora o limitador interno de desenho e ativa a interpolação. |
@@ -94,9 +101,9 @@ carregam e encaminham as chamadas para `System32`.
 - Testado com o `Game.dat` da Steam de 2025-02-20 (SHA256
   `420FBA1D...83EA1`); outros executáveis não são suportados (o mod avisa no
   log e se desativa se faltarem assinaturas obrigatórias).
-- Testado até 240 FPS de renderização / 30.0 ticks lógicos por segundo no mapa
-  shell; skirmish, campanha e desafio ainda precisam de testes visuais
-  completos.
+- Testado até 240 FPS de renderização / 30.0 ticks lógicos por segundo com a
+  velocidade de jogo padrão no mapa shell; ajuste Game Speed da escaramuça,
+  campanha e desafio ainda precisam de testes visuais completos.
 - Alguns efeitos de construção ainda podem mostrar passos ocasionais de 30 Hz
   ou detalhes visuais estranhos (animações de produção de unidades e algumas
   animações de construção de edifícios); o relógio de construção é interpolado
@@ -143,7 +150,9 @@ verifica seus exports e a degradação segura do núcleo fora do `Game.dat`.
 
 - `GameEngine::update` é conectado por assinatura binária ao carregar o DLL
   (antes de outros mods inicializarem) e marca o ritmo de render com
-  QueryPerformanceCounter; `GameLogic::update` roda uma vez a cada 1/30 s.
+  QueryPerformanceCounter; `GameLogic::update` segue a velocidade atual do
+  jogo (30 Hz por padrão; Game Speed da escaramuça / limite FPS por script,
+  limitado por `TargetFps`).
 - `TheGameClient->UPDATE()` roda a cada frame para mouse, fantasma de colocação
   e arrasto de câmera; o movimento de câmera scriptado do `W3DView` usa o delta
   real do frame.
@@ -153,7 +162,9 @@ verifica seus exports e a degradação segura do núcleo fora do `Game.dat`.
   restaurados no final.
 - UI/input/física contados por frame (transições de UI, UI em partida, teclado,
   física de veículos, recuo de armas) são limitados a ticks lógicos; os
-  relógios de construção são reaplicados e interpolados a cada frame.
+  relógios de construção são reaplicados e interpolados a cada frame. O recuo
+  é escalado por tempo real, as torretas são interpoladas entre ticks e o
+  contador de piscar do cursor de texto avança só em ticks lógicos.
 - O vento nas árvores é escalado pelo tempo real entre frames; queda,
   afundamento e empurrão lateral são congelados em frames intermediários para
   manter a cadência vanilla de 30 Hz.
