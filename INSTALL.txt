@@ -17,10 +17,17 @@ ENGLISH (primary)
 Notes:
 - Only one connector is needed; both load the same fps-unlock.dll core.
 - Remove fps-unlock.dll and the connector DLL to uninstall.
-- GenTool 8.9 (d3d8.dll) is supported alongside this mod: keep its d3d8.dll
-  in the game folder. If FPS looks stuck near 30 with GenTool, keep the
-  windowed game in the foreground (GenTool caps background windows) and raise
-  or disable GenTool's own FPS Limit in its Insert menu.
+- GenTool 8.9 (d3d8.dll) is not required but can stay in the game folder: the
+  mod coexists with it (full GenTool feature support is not a goal). If FPS
+  looks stuck near 30 with GenTool, keep the windowed game in the foreground
+  (GenTool caps background windows) and raise or disable GenTool's own FPS
+  Limit in its Insert menu.
+- New in this beta: GenTool-style camera zoom-out (INI [camera]
+  MaxCameraHeight=600, DrawEntireTerrain=1) and, when launched with -win,
+  borderless fullscreen (INI [window] Borderless=1) plus cursor lock
+  (CursorLock=1). Borderless is skipped automatically when GenTool d3d8.dll is
+  present (GenTool keeps its own window presets); zoom-out and cursor lock
+  remain active.
 - Tested with ShockWave (skirmish/combat; playability rated 9.5-9.8/10 in
   that test), but support for ShockWave and other mods is NOT guaranteed: mods
   can add new variables, assets and scripts. Focus is vanilla Zero Hour.
@@ -47,11 +54,17 @@ ESPAÑOL
 Notas:
 - Solo hace falta un conector; ambos cargan el mismo núcleo fps-unlock.dll.
 - Para desinstalar, borra fps-unlock.dll y el DLL conector.
-- GenTool 8.9 (d3d8.dll) es compatible junto con este mod: deja su d3d8.dll en
-  la carpeta del juego. Si los FPS parecen quedarse cerca de 30 con GenTool,
-  mantén la ventana del juego en primer plano (GenTool limita ventanas en
-  segundo plano) y sube o desactiva el FPS Limit propio de GenTool en su menú
-  Insert.
+- GenTool 8.9 (d3d8.dll) no es necesario, pero puede quedarse en la carpeta
+  del juego: el mod convive con él (no se busca soportar todas sus funciones).
+  Si los FPS parecen quedarse cerca de 30 con GenTool, mantén la ventana del
+  juego en primer plano (GenTool limita ventanas en segundo plano) y sube o
+  desactiva el FPS Limit propio de GenTool en su menú Insert.
+- Nuevo en esta beta: zoom-out de cámara estilo GenTool (INI [camera]
+  MaxCameraHeight=600, DrawEntireTerrain=1) y, al lanzar con -win, pantalla
+  completa sin bordes (INI [window] Borderless=1) más bloqueo de cursor
+  (CursorLock=1). El modo sin bordes se omite automáticamente si está presente
+  el d3d8.dll de GenTool (GenTool conserva sus presets de ventana); el zoom-out
+  y el bloqueo de cursor siguen activos.
 - Probado con ShockWave (escaramuza/combate; jugabilidad valorada en 9.5-9.8/10
   en esa prueba), pero el soporte para ShockWave y otros mods NO está
   garantizado: los mods pueden añadir nuevas variables, assets y scripts. El
@@ -80,10 +93,17 @@ PORTUGUÊS (BRASIL)
 Notas:
 - Apenas um conector é necessário; ambos carregam o mesmo núcleo fps-unlock.dll.
 - Para desinstalar, apague fps-unlock.dll e o DLL conector.
-- O GenTool 8.9 (d3d8.dll) é suportado junto com este mod: mantenha seu d3d8.dll
-  na pasta do jogo. Se o FPS parecer travado perto de 30 com o GenTool, mantenha
-  a janela do jogo em primeiro plano (o GenTool limita janelas em segundo
-  plano) e aumente ou desative o FPS Limit do próprio GenTool no menu Insert.
+- O GenTool 8.9 (d3d8.dll) não é necessário, mas pode continuar na pasta do
+  jogo: o mod coexiste com ele (não é objetivo suportar todas as suas funções).
+  Se o FPS parecer travado perto de 30 com o GenTool, mantenha a janela do jogo
+  em primeiro plano (o GenTool limita janelas em segundo plano) e aumente ou
+  desative o FPS Limit do próprio GenTool no menu Insert.
+- Novo nesta beta: zoom-out de câmera estilo GenTool (INI [camera]
+  MaxCameraHeight=600, DrawEntireTerrain=1) e, ao iniciar com -win, tela cheia
+  sem bordas (INI [window] Borderless=1) mais bloqueio de cursor (CursorLock=1).
+  O modo sem bordas é pulado automaticamente se o d3d8.dll do GenTool estiver
+  presente (o GenTool mantém seus presets de janela); o zoom-out e o bloqueio
+  de cursor continuam ativos.
 - Testado com ShockWave (escaramuça/combate; jogabilidade avaliada em
   9.5-9.8/10 nesse teste), mas o suporte ao ShockWave e a outros mods NÃO é
   garantido: mods podem adicionar novas variáveis, assets e scripts. O foco é o

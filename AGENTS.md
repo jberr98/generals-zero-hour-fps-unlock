@@ -5,7 +5,7 @@
 - **Name:** ZH 60 FPS+ (animation/transform decoupling)
 - **Slug / folder:** `zh-60fps`
 - **Goal:** Core DLL (`fps-unlock.dll`) + thin connector DLLs for C&C Generals: Zero Hour that decouple rendering and animations from the fixed 30 Hz logic tick, allowing 240 FPS without speeding up the simulation or breaking mods.
-- **Status:** beta published (`v0.1.6-beta`); GenTool 8.9 compatibility done. Focus is vanilla Zero Hour; mods (e.g. ShockWave) are tested opportunistically but not guaranteed/supported in depth.
+- **Status:** beta published (`v0.1.7-beta`); GenTool-lite features done (camera zoom-out, borderless fullscreen for `-win`, cursor lock) and GenTool 8.9 coexistence kept (not full GenTool support). Focus is vanilla Zero Hour; mods (e.g. ShockWave) are tested opportunistically but not guaranteed/supported in depth.
 - **Created:** 2026-12-14
 
 ## Stack
@@ -44,7 +44,7 @@ zh-60fps/
 │   │   └── winmm.cpp/.def     # forwards all named WinMM exports
 │   ├── config.h             # binary constants and offsets
 │   ├── sigscan.cpp/.h       # binary signature scanner
-│   ├── hooks.cpp/.h         # engine loop, logic, draw, W3D clock, interpolation
+│   ├── hooks.cpp/.h         # engine loop, logic, draw, W3D clock, interpolation, camera/window features, GenTool sync
 │   └── interp.cpp/.h        # transform interpolation between logic ticks
 ├── scripts/
 │   ├── build.ps1            # builds bin/fps-unlock.dll + bin/connectors/*.dll
@@ -67,7 +67,7 @@ zh-60fps/
 | Build | `powershell -File scripts/build.ps1` |
 | Install | `powershell -File scripts/install.ps1 -Yes -Connector dinput8` (or `winmm`) |
 | Test host | `powershell -File scripts/test.ps1` |
-| Package release ZIP | `powershell -File scripts/package.ps1 -Version v0.1.6-beta` |
+| Package release ZIP | `powershell -File scripts/package.ps1 -Version v0.1.7-beta` |
 | Play test | launch `Game.dat` (or Steam) and open `fps-unlock.log` |
 
 ## Conventions
@@ -114,6 +114,9 @@ zh-60fps/
 - [x] ShockWave test result + playability rating (9.5-9.8/10) documented with explicit "mod support not guaranteed" disclaimer; vanilla-first focus
 - [x] Health bar / HUD icons follow interpolated cached position (`Thing::m_cachedPos` at Object/Drawable +0x38 patched during blend)
 - [x] GenTool 8.9 integrity snapshot sync (real black screen / delayed blackout root cause fixed)
+- [x] GenTool-lite camera zoom-out (`MaxCameraHeight` + `DrawEntireTerrain` GlobalData override + view cached max sync; single-player/skirmish/replays only)
+- [x] Borderless fullscreen for `-win` (skipped automatically when GenTool `d3d8.dll` present) + cursor lock window thread
+- [ ] Optional later GenTool-lite extras (camera pitch/rotation, scroll-speed setting, replay controls, screenshots) — not requested yet
 
 ## Decisions and notes
 
@@ -170,6 +173,15 @@ zh-60fps/
   - Vanilla smoke test on final v0.1.4 build (Steam `Game.dat`): all hooks installed incl. `W3DView::update @ 0x76d030`, `levelGainZRise=15.00`; 240 updates/s / 30.0 ticks/s in menu; shell map ~150-190 updates/s (4K) with 30.0 ticks/s, interp=354/63, parts=1726/1647; skirmish observed at engineFps=25 -> 25.0 logic ticks/s at 240 updates/s; no crashes. `v0.1.4-beta` packaged/published.
 
 - 2026-12-15 (eighth round): health bars / HUD icons stepped at 30 Hz on fast units (reported by user): `Drawable::drawIconUI` (from `W3DView::draw` -> `drawablePostDraw`, inside hooked draw) anchors icons via `Object::getHealthBoxPosition()` / `Drawable::getPosition()`, and `Thing::getPosition()` returns `&m_cachedPos` at Thing+0x38 (after Matrix3D +0x08..0x37), which `interp` did not patch (only Object+0x08 matrix; Object::reactToTransformChange syncs Drawable via setTransformMatrix, so both cachedPos copies stayed at logic-tick values). Verified layout from Thing.h and out-of-line getter `lea eax,[ecx+0x38]; ret` at 0x5A9440/0x735AB0. Fix in `src/interp.cpp`: `processObject` now receives the Drawable*; when a blend is applied save/temporarily overwrite `Object+0x38` and `Drawable+0x38` with blended translation (`mat[3]`, `mat[7]`, `mat[11]`) in Entry::savedPos/savedDrawPos, restore in `end()`. Covers health bar, veterancy, captions, ammo/contained pips, emoticons, construction percent, group/formation markers. v0.1.5-beta vanilla smoke test: 240 updates/s / 30.0 ticks/s menu, ~155-196 updates/s + 30.0 ticks/s 4K shell (`interp=354/63`, `parts=1697/1615`), no crash; visual retest by user pending.
+
+- 2026-12-15 (tenth round): GenTool-lite features inside `fps-unlock` (`v0.1.7-beta`), decided after reviewing GenPatcher/GenTool: do not pursue full GenTool support or port to 1.04; only coexist safely and recover basic functions (camera zoom-out, borderless window, cursor lock).
+  - Why GenTool reduced mode: Zero Hour 1.05 executable (Steam/EA 2025-02-20) is incompatible with GenTool 8.9 (only fully supports 1.04); GenPatcher fixes it by installing the 1.04 fixed executable (`crzh` 6,883,376 bytes, checksum 0x69FC54) as `Game.dat`, but our mod targets only the 2025 build (all 20 signatures would match 1.04 fixed but hardcoded globals/offsets are 1.05, so running it there would be wrong). User declined downgrading; GenTool stays installed by inertia and should just keep working in reduced mode.
+  - Camera offsets from GlobalData INI parse table (`.rdata` near 0x9447E0): `DrawEntireTerrain=+0x3F` (bool), `CameraPitch=+0x16C`, `CameraYaw=+0x170`, `CameraHeight=+0x174`, `MaxCameraHeight=+0x178`, `MinCameraHeight=+0x17C`, `EnforceMaxCameraHeight=+0x7E8` (observed 0 in current GameData.ini), scroll fields unchanged (+0x7D8..+0x7E4, `KeyboardScrollSpeedFactor=+0x820`, `KeyboardDefaultScrollSpeedFactor=+0x824`, `KeyboardCameraRotateSpeed=+0x91C`). Bump/next `GlobalData` constants in `src/config.h`.
+  - View fields: `currentView()` = `W3DView` base; `W3DView::update` this = view+0x7C. `view+0x38` max camera height (init from GlobalData at 0x44DAA0, also scaled by GlobalData->MaxCameraHeight in vtable method 0x76E950), `view+0x3C` min, `view+0x40` current zoom factor, `view+0x44` target height (clamped to [min,max] by vtable method 0x76E980), `view+0x478` base height (from GlobalData CameraHeight in 0x76F730). Implementation: save vanilla GlobalData max/drawEntire + view max (scale viewMax/globalMax); write GlobalData+0x178=600 and +0x3F=1, mirror view+0x38=600*scale in HookViewUpdate; restore on deactivate; `MaxCameraHeight=0` disables, min clamp 310, max 3000.
+  - Tested camera: runtime probe showed `GlobalData Max=600`, `DrawEntireTerrain=1`, `view maxH=600`, `view target=600`; mouse wheel up 12 changed target to 480, wheel down reached/clamped at 600; screenshot at max zoom shows full base/terrain (terrain/shroud looked normal); works with and without GenTool; logic stays 30 ticks/s, FPS 240 focused.
+  - Window features: new `windowFeatureThread`/`applyBorderless`/`updateCursorLock` in `src/hooks.cpp`; `#pragma comment(lib, "user32.lib")` added. Only when `-win` token is in `GetCommandLineA`. If GenTool `d3d8.dll` exists in game dir (or its module loaded), log `window: GenTool d3d8.dll present; borderless skipped (GenTool handles window position)` and leave window untouched (cursor lock still applies); otherwise find largest visible top-level window of PID (class `Game Window`), set style `WS_POPUP|WS_VISIBLE` (strip caption/thickframe/min/max/sysmenu) and SetWindowPos to monitor `rcMonitor`; re-apply if WS_CAPTION returns. Cursor lock: ClipCursor to client rect mapped to screen while game is foreground root & not iconic; ClipCursor(nullptr) otherwise. Note: 4K monitor at 200% scaling -> game process sees 3840x2160; Python DPI-unaware sees 1920x1080 virtual; our desktop/imgs are logical 1920x1080 captures.
+  - Tests v0.1.7: with GenTool 8.9 + defaults, shell + skirmish stayed visible >90 s across GenTool scans (sync log 20 hook sites), 240 updates/s focused, 30.0 ticks/s, borderless skipped; without GenTool (`d3d8.dll` renamed `.gtoff`), borderless log applied (hwnd class Game Window, monitor 3840x2160, client 3840x2160), style 0x94000000, desktop screenshot full screen without title bar/taskbar, menu clicks/skirmish/zoom/240 FPS worked; `clipcursor` matched client rect while foreground. Restored d3d8.dll, removed test INI/log, game folder has GenTool enabled + new DLLs, Game.dat hash unchanged, no game process. Temp helper scripts exist in `%TEMP%` (`inspect_game.py`, `desktop_shot.py`, `click_shot.py`, `wheel_test.py`, `b4..b5/desktop*`).
+  - Docs updated EN/ES/PT-BR README, INSTALL, ini example, REVERSE_ENGINEERING, AGENTS; v0.1.7-beta packaged/published.
 
 - 2026-12-15 (ninth round): GenTool 8.9 compatibility fixed. Screenshot tooling: PrintWindow(hwnd, hdc, 2) via ctypes captures the game window even occluded (~150 ms; ImageGrab on window rect needs foreground). Findings:
   - GenTool `d3d8.dll` (image base e.g. 0x66a10000/0x69900000, SizeOfImage 0x935000) hooks `VirtualProtect` / `ntdll!NtProtectVirtualMemory` (handlers at image +0x1BE740 / +0x1BE7D0) and rejects writes to Game.dat image after init (VirtualProtect err 87; NtPVM returns 0xC0000045). Own heap pages still allowed.

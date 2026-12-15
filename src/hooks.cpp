@@ -4,6 +4,8 @@
 #include <tlhelp32.h>
 #include <MinHook.h>
 
+#pragma comment(lib, "user32.lib")
+
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -190,6 +192,10 @@ struct Options
 	bool decoupleLogic = true;
 	bool animationClock = true;
 	bool unlockDraw = true;
+	int maxCameraHeight = 600;       // 0 = leave vanilla camera limits alone
+	bool drawEntireTerrain = true;
+	bool borderless = true;
+	bool cursorLock = true;
 };
 
 Options g_opt;
@@ -212,11 +218,18 @@ void loadOptions()
 	g_opt.decoupleLogic = GetPrivateProfileIntA("fps", "DecoupleLogic", 1, ini) != 0;
 	g_opt.animationClock = GetPrivateProfileIntA("fps", "AnimationClock", 1, ini) != 0;
 	g_opt.unlockDraw = GetPrivateProfileIntA("fps", "UnlockDraw", 1, ini) != 0;
+	g_opt.maxCameraHeight = GetPrivateProfileIntA("camera", "MaxCameraHeight", 600, ini);
+	g_opt.drawEntireTerrain = GetPrivateProfileIntA("camera", "DrawEntireTerrain", 1, ini) != 0;
+	g_opt.borderless = GetPrivateProfileIntA("window", "Borderless", 1, ini) != 0;
+	g_opt.cursorLock = GetPrivateProfileIntA("window", "CursorLock", 1, ini) != 0;
 
 	if (g_opt.targetFps < 30) g_opt.targetFps = 30;
 	if (g_opt.targetFps > 1000) g_opt.targetFps = 1000;
 	if (g_opt.logicHz < 1) g_opt.logicHz = 1;
 	if (g_opt.logicHz > 240) g_opt.logicHz = 240;
+	if (g_opt.maxCameraHeight < 0) g_opt.maxCameraHeight = 0;
+	if (g_opt.maxCameraHeight > 0 && g_opt.maxCameraHeight < 310) g_opt.maxCameraHeight = 310;
+	if (g_opt.maxCameraHeight > 3000) g_opt.maxCameraHeight = 3000;
 }
 
 // GameEngine::update: prologue + subsystem calls. Operands that change between
@@ -641,6 +654,19 @@ DWORD g_rateWindowStart = 0;
 bool g_levelGainSaved = false;
 bool g_levelGainRejected = false;
 float g_vanillaLevelGainZRise = 0.0f;
+
+// Camera zoom-out (GenTool-like Camera Height): raise GlobalData
+// m_maxCameraHeight (and optionally draw the whole terrain) while active, and
+// mirror the new limit into the view's cached max camera height.
+bool g_camSaved = false;
+bool g_camRejected = false;
+bool g_camLogged = false;
+float g_vanillaMaxCameraHeight = 0.0f;
+unsigned char g_vanillaDrawEntireTerrain = 0;
+const void* g_camViewPtr = nullptr;
+bool g_viewMaxSaved = false;
+float g_vanillaViewMaxCameraHeight = 0.0f;
+float g_viewMaxScale = 1.0f;
 
 uint64_t g_engineCalls = 0;
 uint64_t g_logicTicks = 0;
@@ -1357,6 +1383,127 @@ void restoreScrollValues(char* gd)
 	g_scrollSaved = false;
 }
 
+// --- Camera height / zoom-out (GlobalData INI table: CameraHeight=+0x174,
+// MaxCameraHeight=+0x178, MinCameraHeight=+0x17C, DrawEntireTerrain=+0x3F).
+// W3DView (base pointer from currentView()) caches its max camera height at
+// view+0x38 when the view is initialized and the zoom target is clamped to it.
+void saveCameraValues(char* gd)
+{
+	if (g_camSaved || g_camRejected || !gd || g_opt.maxCameraHeight <= 0)
+		return;
+	if (!isReadable(gd + cfg::kMaxCameraHeightOffset, 4) ||
+		!isReadable(gd + cfg::kDrawEntireTerrainOffset, 1))
+		return;
+	const float maxH = *(float*)(gd + cfg::kMaxCameraHeightOffset);
+	if (!(maxH > 50.0f && maxH < 5000.0f))
+	{
+		g_camRejected = true;
+		logLine("camera: unexpected MaxCameraHeight %.2f at GlobalData+0x%x; zoom-out skipped",
+			maxH, cfg::kMaxCameraHeightOffset);
+		return;
+	}
+	g_vanillaMaxCameraHeight = maxH;
+	g_vanillaDrawEntireTerrain = (unsigned char)gd[cfg::kDrawEntireTerrainOffset];
+	g_camSaved = true;
+
+	if (void* view = currentView())
+	{
+		if (isReadable((char*)view + cfg::kViewMaxCameraHeightOffset, 4))
+		{
+			const float viewMax = *(float*)((char*)view + cfg::kViewMaxCameraHeightOffset);
+			if (viewMax > 50.0f && viewMax < 5000.0f)
+			{
+				g_camViewPtr = view;
+				g_vanillaViewMaxCameraHeight = viewMax;
+				g_viewMaxScale = viewMax / maxH;
+				g_viewMaxSaved = true;
+			}
+		}
+	}
+	if (!g_camLogged)
+	{
+		g_camLogged = true;
+		logLine("camera: MaxCameraHeight %.1f -> %d, DrawEntireTerrain=%d%s",
+			g_vanillaMaxCameraHeight, g_opt.maxCameraHeight,
+			g_opt.drawEntireTerrain ? 1 : 0,
+			g_viewMaxSaved ? " (view limit scaled)" : "");
+	}
+}
+
+void updateCameraHeight(char* gd)
+{
+	if (!gd || !g_camSaved || g_opt.maxCameraHeight <= 0)
+		return;
+	*(float*)(gd + cfg::kMaxCameraHeightOffset) = (float)g_opt.maxCameraHeight;
+	if (g_opt.drawEntireTerrain)
+		gd[cfg::kDrawEntireTerrainOffset] = 1;
+}
+
+void restoreCameraHeight(char* gd)
+{
+	if (gd && g_camSaved)
+	{
+		*(float*)(gd + cfg::kMaxCameraHeightOffset) = g_vanillaMaxCameraHeight;
+		gd[cfg::kDrawEntireTerrainOffset] = (char)g_vanillaDrawEntireTerrain;
+	}
+	if (g_viewMaxSaved)
+	{
+		if (void* view = currentView())
+		{
+			if (view == g_camViewPtr &&
+				isReadable((char*)view + cfg::kViewMaxCameraHeightOffset, 4))
+				*(float*)((char*)view + cfg::kViewMaxCameraHeightOffset) =
+					g_vanillaViewMaxCameraHeight;
+		}
+	}
+	g_camSaved = false;
+	g_camRejected = false;
+	g_camViewPtr = nullptr;
+	g_viewMaxSaved = false;
+}
+
+// Apply the configured camera limit to the view passed to W3DView::update
+// (self = view base + 0x7C). Called before the original update so the game's
+// own zoom input clamps against the new limit.
+void applyCameraToView(void* self)
+{
+	if (!self || g_opt.maxCameraHeight <= 0 || g_camRejected)
+		return;
+	char* view = (char*)self - cfg::kViewUpdateSelfOffset;
+	if (!isReadable(view + cfg::kViewMaxCameraHeightOffset, 4) ||
+		!isReadable(view + cfg::kViewMinCameraHeightOffset, 4))
+		return;
+
+	if (g_activeState == 1 && g_camSaved)
+	{
+		if (!g_viewMaxSaved || g_camViewPtr != view)
+		{
+			// View created while active already saw the overridden GlobalData
+			// limit; recover its scale factor (widescreen adjustments).
+			const float cur = *(float*)(view + cfg::kViewMaxCameraHeightOffset);
+			float scale = 1.0f;
+			if (cur > 50.0f && cur < 5000.0f)
+				scale = cur / (float)g_opt.maxCameraHeight;
+			if (!(scale > 0.1f && scale < 10.0f))
+				scale = 1.0f;
+			g_camViewPtr = view;
+			g_viewMaxScale = scale;
+			g_vanillaViewMaxCameraHeight = g_vanillaMaxCameraHeight * scale;
+			g_viewMaxSaved = true;
+		}
+		float target = (float)g_opt.maxCameraHeight * g_viewMaxScale;
+		const float minH = *(float*)(view + cfg::kViewMinCameraHeightOffset);
+		if (minH > 0.0f && target < minH)
+			target = minH;
+		*(float*)(view + cfg::kViewMaxCameraHeightOffset) = target;
+	}
+	else if (g_viewMaxSaved && g_camViewPtr == view)
+	{
+		*(float*)(view + cfg::kViewMaxCameraHeightOffset) = g_vanillaViewMaxCameraHeight;
+		g_viewMaxSaved = false;
+	}
+}
+
 void updateScrollScale(char* gd)
 {
 	// Measure the actual engine update rate over 0.5 s windows.
@@ -1453,6 +1600,8 @@ void restoreLevelGainZRise(char* gd)
 // holds each vanilla 30 Hz shake step.
 void __fastcall HookViewUpdate(void* self, void* edx)
 {
+	if (self)
+		applyCameraToView(self);
 	if (g_activeState != 1 || !self || !isReadable((char*)self + kViewShakeCosOffset, 12))
 	{
 		g_shakePrevValid = false;
@@ -2250,6 +2399,7 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 				}
 				rescaleViewCameraAnimations(33.0 / activeFrameMs);
 				saveScrollValues(gd);
+				saveCameraValues(gd);
 				g_measuredRate = (double)g_opt.targetFps;
 				g_rateCount = 0;
 				g_rateWindowStart = GetTickCount();
@@ -2265,6 +2415,7 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 			rescaleViewCameraAnimations(activeFrameMs / 33.0);
 			restoreScrollValues(gd);
 			restoreLevelGainZRise(gd);
+			restoreCameraHeight(gd);
 		}
 		g_activeState = activeNow;
 		g_clockValid = false;
@@ -2396,8 +2547,11 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 		// vanilla scroll values as soon as it does.
 		if (gd && !g_scrollSaved)
 			saveScrollValues(gd);
+		if (gd && !g_camSaved)
+			saveCameraValues(gd);
 		updateScrollScale(gd);
 		updateLevelGainZRise(gd);
+		updateCameraHeight(gd);
 	}
 	else if (network == nullptr)
 	{
@@ -2445,6 +2599,220 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 				break;
 			::Sleep(0);
 		}
+	}
+}
+
+// --- Window features: borderless fullscreen for -win + cursor lock. ---------
+// GenTool 8.9 keeps its window position presets even in reduced feature mode,
+// so when its d3d8.dll is present we skip our borderless restyle and let
+// GenTool manage window placement (cursor lock still applies).
+
+bool isWindowedLaunch()
+{
+	const char* cmd = GetCommandLineA();
+	if (!cmd)
+		return false;
+	for (const char* p = cmd; *p; ++p)
+	{
+		if (*p != '-' && *p != '/')
+			continue;
+		if (_strnicmp(p + 1, "win", 3) == 0)
+		{
+			const char next = p[4];
+			if (next == 0 || next == ' ' || next == '\t' || next == '"')
+				return true;
+		}
+	}
+	return false;
+}
+
+bool genToolDllInGameDir()
+{
+	char exe[MAX_PATH] = {0};
+	if (!GetModuleFileNameA((HMODULE)g_base, exe, MAX_PATH))
+		return false;
+	char* slash = strrchr(exe, '\\');
+	if (!slash)
+		return false;
+	*(slash + 1) = 0;
+	lstrcatA(exe, "d3d8.dll");
+	return GetFileAttributesA(exe) != INVALID_FILE_ATTRIBUTES;
+}
+
+bool genToolPresentForWindow()
+{
+	if (genToolDllInGameDir())
+		return true;
+	uintptr_t mb = 0;
+	size_t ms = 0;
+	return findGenToolModule(mb, ms);
+}
+
+struct FindGameWindowData
+{
+	DWORD pid;
+	HWND best;
+	long long bestArea;
+};
+
+BOOL CALLBACK findGameWindowProc(HWND hwnd, LPARAM lp)
+{
+	FindGameWindowData* d = (FindGameWindowData*)lp;
+	DWORD pid = 0;
+	GetWindowThreadProcessId(hwnd, &pid);
+	if (pid != d->pid || !IsWindowVisible(hwnd))
+		return TRUE;
+	if (GetWindow(hwnd, GW_OWNER) != nullptr)
+		return TRUE;
+	const LONG_PTR style = GetWindowLongPtrA(hwnd, GWL_STYLE);
+	if (style & WS_CHILD)
+		return TRUE;
+	if (GetWindowLongPtrA(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)
+		return TRUE;
+	RECT r;
+	if (!GetWindowRect(hwnd, &r))
+		return TRUE;
+	const long long w = (long long)r.right - r.left;
+	const long long h = (long long)r.bottom - r.top;
+	if (w < 320 || h < 200)
+		return TRUE;
+	const long long area = w * h;
+	if (area > d->bestArea)
+	{
+		d->bestArea = area;
+		d->best = hwnd;
+	}
+	return TRUE;
+}
+
+HWND findGameWindow()
+{
+	FindGameWindowData d = {GetCurrentProcessId(), nullptr, 0};
+	EnumWindows(findGameWindowProc, (LPARAM)&d);
+	return d.best;
+}
+
+void applyBorderless(HWND hwnd)
+{
+	RECT rc = {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+	HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+	MONITORINFO mi;
+	mi.cbSize = sizeof(mi);
+	if (mon && GetMonitorInfoA(mon, &mi))
+		rc = mi.rcMonitor;
+
+	LONG_PTR style = GetWindowLongPtrA(hwnd, GWL_STYLE);
+	style &= ~(LONG_PTR)(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU);
+	style |= (LONG_PTR)(WS_POPUP | WS_VISIBLE);
+	SetWindowLongPtrA(hwnd, GWL_STYLE, style);
+	SetWindowPos(hwnd, HWND_TOP, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top,
+		SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+
+	char cls[64] = {0};
+	GetClassNameA(hwnd, cls, sizeof(cls));
+	RECT cr;
+	GetClientRect(hwnd, &cr);
+	logLine("window: borderless fullscreen applied (hwnd=0x%08x class=%s monitor=%dx%d at %d,%d client=%dx%d)",
+		(unsigned)(uintptr_t)hwnd, cls, rc.right - rc.left, rc.bottom - rc.top,
+		rc.left, rc.top, cr.right - cr.left, cr.bottom - cr.top);
+}
+
+void updateCursorLock(HWND hwnd, bool& clipped)
+{
+	const HWND fg = GetForegroundWindow();
+	const bool foreground = fg && GetAncestor(fg, GA_ROOT) == hwnd && !IsIconic(hwnd);
+	if (foreground)
+	{
+		RECT cr;
+		if (GetClientRect(hwnd, &cr))
+		{
+			POINT tl = {cr.left, cr.top};
+			POINT br = {cr.right, cr.bottom};
+			ClientToScreen(hwnd, &tl);
+			ClientToScreen(hwnd, &br);
+			RECT clip = {tl.x, tl.y, br.x, br.y};
+			if (clip.right > clip.left && clip.bottom > clip.top)
+			{
+				ClipCursor(&clip);
+				clipped = true;
+				return;
+			}
+		}
+	}
+	if (clipped)
+	{
+		ClipCursor(nullptr);
+		clipped = false;
+	}
+}
+
+DWORD WINAPI windowFeatureThread(LPVOID)
+{
+	if (!g_opt.borderless && !g_opt.cursorLock)
+		return 0;
+	if (!isWindowedLaunch())
+	{
+		logLine("window: -win not detected; borderless/cursor lock skipped");
+		return 0;
+	}
+
+	HWND hwnd = nullptr;
+	HWND borderlessHwnd = nullptr;
+	bool genLogged = false;
+	bool clipped = false;
+	bool windowLogged = false;
+
+	while (true)
+	{
+		if (!hwnd || !IsWindow(hwnd))
+		{
+			hwnd = findGameWindow();
+			borderlessHwnd = nullptr;
+			if (hwnd)
+			{
+				if (!windowLogged)
+				{
+					char cls[64] = {0};
+					GetClassNameA(hwnd, cls, sizeof(cls));
+					logLine("window: game window found hwnd=0x%08x class=%s", (unsigned)(uintptr_t)hwnd, cls);
+					windowLogged = true;
+				}
+			}
+			else
+			{
+				Sleep(50);
+				continue;
+			}
+		}
+
+		const bool genTool = genToolPresentForWindow();
+		if (g_opt.borderless)
+		{
+			if (genTool)
+			{
+				if (!genLogged)
+				{
+					genLogged = true;
+					logLine("window: GenTool d3d8.dll present; borderless skipped (GenTool handles window position)");
+				}
+			}
+			else if (borderlessHwnd != hwnd ||
+				(GetWindowLongPtrA(hwnd, GWL_STYLE) & WS_CAPTION) != 0)
+			{
+				applyBorderless(hwnd);
+				borderlessHwnd = hwnd;
+			}
+		}
+
+		if (g_opt.cursorLock)
+			updateCursorLock(hwnd, clipped);
+		else if (clipped)
+		{
+			ClipCursor(nullptr);
+			clipped = false;
+		}
+
+		Sleep(50);
 	}
 }
 
@@ -2518,9 +2886,11 @@ bool installHooks()
 
 	QueryPerformanceFrequency(&g_qpcFreq);
 	loadOptions();
-	logLine("config: TargetFps=%d LogicHz=%d DecoupleLogic=%d AnimationClock=%d UnlockDraw=%d",
+	logLine("config: TargetFps=%d LogicHz=%d DecoupleLogic=%d AnimationClock=%d UnlockDraw=%d MaxCameraHeight=%d DrawEntireTerrain=%d Borderless=%d CursorLock=%d",
 		g_opt.targetFps, g_opt.logicHz, g_opt.decoupleLogic ? 1 : 0,
-		g_opt.animationClock ? 1 : 0, g_opt.unlockDraw ? 1 : 0);
+		g_opt.animationClock ? 1 : 0, g_opt.unlockDraw ? 1 : 0,
+		g_opt.maxCameraHeight, g_opt.drawEntireTerrain ? 1 : 0,
+		g_opt.borderless ? 1 : 0, g_opt.cursorLock ? 1 : 0);
 
 	if (MH_Initialize() != MH_OK)
 	{
@@ -2588,6 +2958,14 @@ bool installHooks()
 	if (g_hooksFailed)
 		logLine("required hooks failed; high-FPS mode disabled (vanilla behavior kept)");
 	else
+	{
 		logLine("hook: installed");
+		if (g_opt.borderless || g_opt.cursorLock)
+		{
+			HANDLE th = CreateThread(nullptr, 0, windowFeatureThread, nullptr, 0, nullptr);
+			if (th)
+				CloseHandle(th);
+		}
+	}
 	return !g_hooksFailed;
 }

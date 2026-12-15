@@ -22,3 +22,23 @@ AnimationClock=1
 ; 1 = skip the internal W3DDisplay::draw limiter and enable transform
 ; interpolation between logic ticks.
 UnlockDraw=1
+
+[camera]
+; GenTool-like zoom-out: raise the game's maximum camera height (vanilla is
+; 310). 0 disables the camera override. Applies in single-player/skirmish/
+; replays only; multiplayer is left vanilla.
+MaxCameraHeight=600
+
+; 1 = draw the whole terrain while the camera override is active, so zooming
+; far out does not leave unrendered terrain. Can cost some FPS on big maps.
+DrawEntireTerrain=1
+
+[window]
+; 1 = when launched with -win, turn the game window into borderless fullscreen
+; (same idea as GenTool's FULL window preset). Ignored when GenTool's d3d8.dll
+; is present, because GenTool already handles window placement.
+Borderless=1
+
+; 1 = keep the mouse cursor inside the game window while it is in the
+; foreground (windowed/borderless play, including multi-monitor setups).
+CursorLock=1

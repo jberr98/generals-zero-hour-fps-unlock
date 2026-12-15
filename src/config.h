@@ -52,6 +52,15 @@ constexpr int kHorizontalScrollSpeedFactorOffset = 0x7D8;
 constexpr int kVerticalScrollSpeedFactorOffset = 0x7DC;
 constexpr int kScrollAmountCutoffOffset = 0x7E0;
 constexpr int kCameraAdjustSpeedOffset = 0x7E4;        // m_cameraAdjustSpeed
+constexpr int kDrawEntireTerrainOffset = 0x3F;         // m_drawEntireTerrain
+constexpr int kCameraHeightOffset = 0x174;             // m_cameraHeight
+constexpr int kMaxCameraHeightOffset = 0x178;          // m_maxCameraHeight
+constexpr int kMinCameraHeightOffset = 0x17C;          // m_minCameraHeight
+
+// View base fields (currentView(); W3DView::update this = view + 0x7C).
+constexpr int kViewMaxCameraHeightOffset = 0x38;
+constexpr int kViewMinCameraHeightOffset = 0x3C;
+constexpr int kViewUpdateSelfOffset = 0x7C;
 // Promotion world animation rise: GlobalData INI table entry
 // "LevelGainAnimationZRise" at VA 0x9449C0 holds this offset.
 constexpr int kLevelGainAnimationZRiseOffset = 0x1F4;  // m_levelGainAnimationZRisePerSecond

@@ -527,7 +527,7 @@ step at high FPS is expected):
 - Leaving the game speed at 30 is what keeps all of the above deterministic
   and vanilla-paced; changing the skirmish Game Speed scales the logic tick and
   most time-scaled visual clocks by `logicHz / 30`.
-- **GenTool 8.9 compatibility (supported as of v0.1.6-beta).** GenTool v8.9
+- **GenTool 8.9 coexistence (not full feature support).** GenTool v8.9
   ships a protected 3.8 MB `d3d8.dll` proxy in the game folder (loaded when
   WW3D creates the D3D8 device). History and root cause:
   - When hooks were installed lazily on the first engine update,
@@ -575,6 +575,86 @@ step at high FPS is expected):
     own "FPS Limit" option in its Insert menu is a cap, not a speed-up — set
     it high/disabled if desired. GenTool's `d3d8.dll` is separate from our
     `dinput8.dll` connector; both load independently.
+  - GenTool 8.9 on the 2025 Steam/EA build runs in reduced feature mode
+    (executable is 1.05, GenTool only fully supports 1.04). GenTool is
+    therefore not required by this mod; its window position presets (for
+    example TOP used as borderless fullscreen with `-win`) still work in
+    reduced mode, so `v0.1.7-beta` deliberately skips its own borderless
+    restyle when GenTool's `d3d8.dll` is present.
+
+### GenTool-lite features added in v0.1.7-beta
+
+Goal: keep the mod standalone and recover only the basic GenTool functions
+needed with the current build (camera zoom-out for single-player/skirmish/
+replays, borderless fullscreen for `-win`, cursor lock); multiplayer stays
+vanilla and GenTool coexistence remains the only GenTool goal.
+
+- **Camera zoom-out (runtime memory override, no game data files touched).**
+  GlobalData INI parse table entries (`.rdata` near `0x9447E0`) give:
+  `CameraPitch=+0x16C`, `CameraYaw=+0x170`, `CameraHeight=+0x174`,
+  `MaxCameraHeight=+0x178`, `MinCameraHeight=+0x17C`,
+  `DrawEntireTerrain=+0x3F` (bool; default false), `EnforceMaxCameraHeight=
+  +0x7E8` (observed 0 in the current GameData.ini), plus the known scroll
+  fields (`+0x7D8..+0x7E4`).
+  - `W3DDisplay::m_viewList` pointer (`Display+0x18`, `currentView()`) points
+    to the `W3DView` base; `W3DView::update`'s `this` is `view + 0x7C`
+    (`View::updateView=0x76D020` does `mov eax,[ecx+0x7C]; add ecx,0x7C; jmp
+    [eax+0x10]`).
+  - Cached camera limits live in the view base: `view+0x38` max camera height
+    (copied from `GlobalData->MaxCameraHeight` at View init,
+    `0x44DAA0`; also scaled from `GlobalData->MaxCameraHeight` in the vtable
+    method `0x76E950`), `view+0x3C` min camera height, `view+0x40` current
+    zoom factor, `view+0x44` target camera height (clamped to
+    `[min,max]` by vtable method `0x76E980`), `view+0x478` base camera height
+    (computed from `GlobalData->CameraHeight` in `0x76F730`). Runtime memory
+    probe confirmed `view+0x38` tracks the applied limit and the mouse wheel
+    clamps `view+0x44` to it.
+  - Implementation (`saveCameraValues`, `updateCameraHeight`,
+    `applyCameraToView`, `restoreCameraHeight` in `src/hooks.cpp`): on active
+    state save vanilla `GlobalData+0x178`/`+0x3F` and view max (scale factor
+    `viewMax/globalMax`, normally 1), write `MaxCameraHeight = [camera]
+    MaxCameraHeight` (default 600) and `DrawEntireTerrain = 1` (if
+    `DrawEntireTerrain=1`, default), and mirror
+    `view+0x38 = MaxCameraHeight * scale` before every `W3DView::update` call so
+    the game's own zoom input (mouse wheel) respects the new maximum. All values
+    are restored when active state ends (loading screens, menu transitions,
+    multiplayer). `MaxCameraHeight=0` disables the override; values below 310
+    are clamped to 310. Logs `camera: MaxCameraHeight 310.0 -> 600,
+    DrawEntireTerrain=1 (view limit scaled)`.
+  - Not implemented (out of scope for now): GenTool camera pitch/rotation
+    hotkeys, adjustable scroll-speed setting, replay controls/observer,
+    screenshots, brightness, online/anti-cheat.
+- **Borderless fullscreen + cursor lock (`windowFeatureThread`,
+  `applyBorderless`, `updateCursorLock` in `src/hooks.cpp`).**
+  - Started at the end of a successful `installHooks` when `[window]
+    Borderless` or `CursorLock` is enabled. Only acts when the game was
+    launched with `-win` (token check on `GetCommandLineA`); logs
+    `window: -win not detected; borderless/cursor lock skipped` otherwise.
+  - Finds the game's visible top-level window for the current PID (largest
+    area, class `Game Window`) via `EnumWindows`. If GenTool `d3d8.dll` exists
+    in the game folder (or a `d3d8.dll` module from the game folder is loaded;
+    `genToolDllInGameDir`/`findGenToolModule`), logs `GenTool d3d8.dll present;
+    borderless skipped (GenTool handles window position)` and does not touch
+    the window style; cursor lock still applies. Otherwise removes
+    caption/frame styles (`WS_POPUP|WS_VISIBLE`) and calls `SetWindowPos` to the
+    monitor's full bounds (`GetMonitorInfo`); re-applies if a caption style is
+    restored (e.g. options resolution change). Logs `window: borderless
+    fullscreen applied (hwnd=..., monitor=..., client=...)`. In a 4K monitor at
+    200% DPI scaling the game process sees 3840x2160 and the borderless popup
+    fills it; `-win` still comes from the game itself.
+  - Cursor lock calls `ClipCursor` with the client rect mapped to screen
+    coordinates while the game window is the foreground root window (and not
+    minimized), and `ClipCursor(nullptr)` when focus is lost. This complements
+    GenTool (which may manage mouse capture itself) and prevents the pointer
+    from leaving on multi-monitor setups.
+  - Note: `user32.lib` is linked via `#pragma comment(lib, "user32.lib")` in
+    `src/hooks.cpp` (the build script did not link it before).
+- **GenTool snapshot sync untouched:** the new features use no new MinHook
+  targets (only writes to heap/GlobalData/view fields and Win32 window calls),
+  so `g_hookTargets`/GenTool integrity snapshot sync and the raw
+  `NtProtectVirtualMemory` fallback continue to work unchanged. Runtime data
+  writes are outside GenTool's checked `.text` snapshot range
+  `[0x400000, 0x943000)`.
 
 ## 6. Verification notes
 
@@ -636,6 +716,26 @@ step at high FPS is expected):
   (Steam overlay: 240 in menus), 30.0 logic ticks/s, no blackouts. Without
   GenTool (`d3d8.dll` renamed): 240.0 updates/s / 30.0 logic ticks/s and no
   sync log line.
+- `v0.1.7-beta` tests (Steam `Game.dat`, `-win`, default INI values):
+  - With GenTool 8.9 `d3d8.dll` enabled: log shows `GenTool d3d8.dll @ 0x...:
+    code integrity snapshot sync active (20 hook sites)`, `window: GenTool
+    d3d8.dll present; borderless skipped (GenTool handles window position)`,
+    `camera: MaxCameraHeight 310.0 -> 600, DrawEntireTerrain=1 (view limit
+    scaled)`. Shell and skirmish stayed visible across multiple GenTool scan
+    passes (>90 s, screenshots full brightness), 240 updates/s in focused
+    skirmish with 30.0 ticks/s. Runtime probe: `GlobalData MaxCameraHeight=600`,
+    `DrawEntireTerrain=1`, `view maxH=600`, `view target=600`; mouse wheel up
+    lowered target (600 -> 480) and wheel down raised zoom/clamped at 600, so
+    the game's zoom input respects the raised maximum. GenTool's own window
+    preset/title bar remained untouched.
+  - Without GenTool (`d3d8.dll` renamed off): log shows `window: game window
+    found ... class=Game Window`, `window: borderless fullscreen applied
+    (monitor=3840x2160 at 0,0 client=3840x2160)`; window style became
+    `WS_POPUP|WS_VISIBLE|WS_CLIPSIBLINGS` with rect covering the full monitor
+    (no title bar/taskbar in desktop screenshot) and client size = monitor; no
+    GenTool sync log line. Menu clicks, skirmish load and zoom-out worked,
+    Steam FPS overlay showed 240 FPS, 30.0 logic ticks/s, `view maxH/target =
+    600`, `clipcursor` equal to the window client rect while foreground.
 
 ## 7. Porting recipe to another SAGE game
 
