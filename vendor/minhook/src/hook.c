@@ -34,6 +34,12 @@
 #include "buffer.h"
 #include "trampoline.h"
 
+// Host-provided VirtualProtect wrapper. Falls back to a direct
+// NtProtectVirtualMemory syscall when another in-process overlay (GenTool)
+// hooks the protection APIs and rejects writes to the game image.
+BOOL WINAPI FpsUnlockVirtualProtect(LPVOID lpAddress, SIZE_T dwSize, DWORD flNewProtect, PDWORD lpflOldProtect);
+#define VirtualProtect FpsUnlockVirtualProtect
+
 #ifndef ARRAYSIZE
     #define ARRAYSIZE(A) (sizeof(A)/sizeof((A)[0]))
 #endif

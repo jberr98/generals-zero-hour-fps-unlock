@@ -2,7 +2,7 @@
 
 **Idiomas:** [English](README.md) (principal) | [Español](README.es.md) | **Português (Brasil)**
 
-> **Versão beta (v0.1.5-beta).** Este projeto foi desenvolvido com auxílio de
+> **Versão beta (v0.1.6-beta).** Este projeto foi desenvolvido com auxílio de
 > inteligência artificial. É fornecido "como está", sem garantia de qualquer
 > tipo, e você o utiliza por sua conta e risco. Faça backup dos seus saves
 > antes de testar. Veja [DISCLAIMER.md](DISCLAIMER.md).
@@ -51,14 +51,30 @@ real, suas regras, mapas e mods intactos.
 - **Núcleo + conectores**: um DLL núcleo (`fps-unlock.dll`) e conectores finos
   (`dinput8.dll`, `winmm.dll`) para escolher um nome de DLL que não conflite
   com outros mods na pasta do jogo.
+- **Funciona junto com o GenTool 8.9**: o núcleo sincroniza o snapshot de
+  integridade de código do GenTool para que sua verificação periódica, seu
+  overlay/menu e seu contador de FPS continuem funcionando com o desbloqueio
+  ativo.
 
 ## Compatibilidade com GenTool
 
-**Esta beta NÃO é compatível com o GenTool** (seu proxy `d3d8.dll`). Remova ou
-desative temporariamente o GenTool antes de testar este mod. O GenTool tem seu
-próprio limitador de FPS e intercepta o mesmo caminho de renderização; o uso
-conjunto ainda não é suportado. A compatibilidade com GenTool está planejada
-para uma versão futura.
+**O GenTool 8.9 é suportado** junto com este mod (seu proxy `d3d8.dll` continua
+na pasta do jogo). O GenTool verifica periodicamente a imagem de código do
+`Game.dat` contra um snapshot codificado e deixa a tela preta se detectar
+código modificado; o `fps-unlock.dll` localiza essa verificação e mantém o
+snapshot sincronizado com os seus próprios hooks, para que o verificador, o
+overlay/menu (`Insert`) do GenTool e este mod coexistam. Verificado no mapa
+shell vanilla com `-win`: o menu do GenTool abre e desenha corretamente, o
+overlay de FPS da Steam mostra 240 FPS nos menus e ~125–170 FPS no mapa shell
+em 4K, a lógica fica em 30.0 ticks/s e a tela continua visível após vários
+ciclos de verificação do GenTool (sem telas pretas).
+
+Se o jogo parecer travado em ~30 FPS com o GenTool, verifique se a janela do
+jogo (em modo janela) está em primeiro plano (o GenTool limita uma janela em
+segundo plano a ~30 FPS) e/ou aumente ou desative o FPS Limit do próprio
+GenTool no seu menu (`Insert`) (é um limite, não um acelerador). Outras
+versões do GenTool não foram testadas; a sincronização do snapshot é localizada
+por varredura e o log avisa se não for encontrada.
 
 ## Mods (ShockWave e outros)
 
@@ -67,11 +83,11 @@ para uma versão futura.
   procura não alterar os dados nem a lógica do jogo para que mods clássicos
   continuem funcionando.
 - **NÃO há garantia de suporte ao ShockWave nem a qualquer outro mod.** Mods
-  podem introduzir novas variáveis, assets, scripts e suposições do motor (como
-  já visto com o GenTool), e alguns detalhes visuais específicos de mods ficam
-  fora do escopo. O desenvolvimento e os testes são focados no **Zero Hour
-  vanilla**; problemas específicos de mods não são investigados a fundo.
-  Teste com o seu próprio conjunto de mods.
+  podem introduzir novas variáveis, assets, scripts e suposições do motor, e
+  alguns detalhes visuais específicos de mods ficam fora do escopo. O
+  desenvolvimento e os testes são focados no **Zero Hour vanilla**; problemas
+  específicos de mods não são investigados a fundo. Teste com o seu próprio
+  conjunto de mods.
 - **Nota sobre o ShockWave:** alguns decais circulares no chão de unidades
   personalizadas mostraram alternância/fusão muito rápida no teste com
   ShockWave. O estado e o fade dos decais do motor rodam uma vez por tick
@@ -145,7 +161,9 @@ carregam e encaminham as chamadas para `System32`.
 - A opção `Save camera in replays` pode gravar mensagens extras de câmera em
   FPS altos.
 - O multijogador é intencionalmente mantido vanilla.
-- A convivência com o GenTool não é suportada nesta beta (planejada).
+- O GenTool 8.9 é suportado; outras versões do GenTool não foram testadas (se a
+  sincronização do snapshot de integridade não for encontrada, o log avisa uma
+  vez).
 - **Compatibilidade com mods:** testado com ShockWave (avaliado em 9.5–9.8/10
   nesse teste), mas o suporte ao ShockWave e a outros mods **não é garantido**;
   mods podem adicionar novas variáveis e assets. O foco é o Zero Hour vanilla.
@@ -229,6 +247,10 @@ verifica seus exports e a degradação segura do núcleo fora do `Game.dat`.
   taxa real de renderização (mantendo unidades/segundo vanilla), e o tremor de
   câmera repete nos frames intermediários o passo vanilla de 30 Hz de
   amortecimento/oscilação.
+- Quando o `d3d8.dll` do GenTool é carregado, o núcleo localiza a verificação
+  incremental de integridade do código do `Game.dat` e mantém os bytes do
+  snapshot sincronizados com os pontos de hook patchados, para que a
+  verificação periódica do GenTool passe.
 
 Detalhes de offsets, assinaturas, armadilhas e receita de portabilidade em
 [`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md) (em inglês).

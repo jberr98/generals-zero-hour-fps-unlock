@@ -17,12 +17,13 @@ ENGLISH (primary)
 Notes:
 - Only one connector is needed; both load the same fps-unlock.dll core.
 - Remove fps-unlock.dll and the connector DLL to uninstall.
-- This beta is NOT compatible with GenTool (d3d8.dll). Disable/remove GenTool
-  before testing. Compatibility with GenTool is planned.
+- GenTool 8.9 (d3d8.dll) is supported alongside this mod: keep its d3d8.dll
+  in the game folder. If FPS looks stuck near 30 with GenTool, keep the
+  windowed game in the foreground (GenTool caps background windows) and raise
+  or disable GenTool's own FPS Limit in its Insert menu.
 - Tested with ShockWave (skirmish/combat; playability rated 9.5-9.8/10 in
   that test), but support for ShockWave and other mods is NOT guaranteed: mods
-  can add new variables, assets and scripts (as already seen with GenTool).
-  Focus is vanilla Zero Hour.
+  can add new variables, assets and scripts. Focus is vanilla Zero Hour.
 - By design, logic and logic-tied effects (particle simulation, terrain decal
   fades, tree toppling/sinking, rank-up animation frames, etc.) stay at 30 Hz
   or your Game Speed setting; see README.md for the sanity checklist.
@@ -46,12 +47,15 @@ ESPAÑOL
 Notas:
 - Solo hace falta un conector; ambos cargan el mismo núcleo fps-unlock.dll.
 - Para desinstalar, borra fps-unlock.dll y el DLL conector.
-- Esta beta NO es compatible con GenTool (d3d8.dll). Desactiva o quita
-  GenTool antes de probar. La compatibilidad con GenTool está planeada.
+- GenTool 8.9 (d3d8.dll) es compatible junto con este mod: deja su d3d8.dll en
+  la carpeta del juego. Si los FPS parecen quedarse cerca de 30 con GenTool,
+  mantén la ventana del juego en primer plano (GenTool limita ventanas en
+  segundo plano) y sube o desactiva el FPS Limit propio de GenTool en su menú
+  Insert.
 - Probado con ShockWave (escaramuza/combate; jugabilidad valorada en 9.5-9.8/10
   en esa prueba), pero el soporte para ShockWave y otros mods NO está
-  garantizado: los mods pueden añadir nuevas variables, assets y scripts (como
-  ya se vio con GenTool). El foco es Zero Hour vanilla.
+  garantizado: los mods pueden añadir nuevas variables, assets y scripts. El
+  foco es Zero Hour vanilla.
 - Por diseño, la lógica y los efectos ligados a ella (simulación de partículas,
   desvanecido de decales del terreno, caída/hundimiento de árboles, frames de
   la animación de ascenso de rango, etc.) se mantienen a 30 Hz o a tu ajuste
@@ -76,12 +80,14 @@ PORTUGUÊS (BRASIL)
 Notas:
 - Apenas um conector é necessário; ambos carregam o mesmo núcleo fps-unlock.dll.
 - Para desinstalar, apague fps-unlock.dll e o DLL conector.
-- Esta beta NÃO é compatível com o GenTool (d3d8.dll). Desative/remova o
-  GenTool antes de testar. A compatibilidade com GenTool está planejada.
+- O GenTool 8.9 (d3d8.dll) é suportado junto com este mod: mantenha seu d3d8.dll
+  na pasta do jogo. Se o FPS parecer travado perto de 30 com o GenTool, mantenha
+  a janela do jogo em primeiro plano (o GenTool limita janelas em segundo
+  plano) e aumente ou desative o FPS Limit do próprio GenTool no menu Insert.
 - Testado com ShockWave (escaramuça/combate; jogabilidade avaliada em
   9.5-9.8/10 nesse teste), mas o suporte ao ShockWave e a outros mods NÃO é
-  garantido: mods podem adicionar novas variáveis, assets e scripts (como já
-  visto com o GenTool). O foco é o Zero Hour vanilla.
+  garantido: mods podem adicionar novas variáveis, assets e scripts. O foco é o
+  Zero Hour vanilla.
 - Por design, a lógica e os efeitos ligados a ela (simulação de partículas,
   fade de decais do terreno, queda/afundamento de árvores, frames da animação
   de subida de patente etc.) ficam a 30 Hz ou no seu ajuste Game Speed; veja a

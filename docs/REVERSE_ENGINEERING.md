@@ -475,8 +475,7 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
 - **Mods and ShockWave (supported? no):** the project focuses on vanilla Zero
   Hour. ShockWave was tested (skirmish/combat) and rated 9.5-9.8/10 in that
   session, but mod support is not guaranteed: mods can change assets, scripts,
-  behaviors and engine assumptions (like GenTool does with its `d3d8.dll`
-  proxy/limiter). In the ShockWave test, some yellow infantry showed
+  behaviors and engine assumptions. In the ShockWave test, some yellow infantry showed
   orange ring-like ground decals alternating/merging very fast. Those rings
   are the engine horde/nationalism/fanaticism terrain decals
   (`W3DModelDraw::setTerrainDecal` / `HordeUpdate`): the decal state and fade
@@ -528,26 +527,54 @@ step at high FPS is expected):
 - Leaving the game speed at 30 is what keeps all of the above deterministic
   and vanilla-paced; changing the skirmish Game Speed scales the logic tick and
   most time-scaled visual clocks by `logicHz / 30`.
-- **GenTool compatibility (current beta status: NOT supported).** GenTool
-  v8.9 ships a `d3d8.dll` proxy (3.8 MB) in the game folder. The current beta
-  is published as **not compatible** with GenTool and combined use is not
-  supported; the notes below record what was observed while investigating a
-  future compatible version:
+- **GenTool 8.9 compatibility (supported as of v0.1.6-beta).** GenTool v8.9
+  ships a protected 3.8 MB `d3d8.dll` proxy in the game folder (loaded when
+  WW3D creates the D3D8 device). History and root cause:
   - When hooks were installed lazily on the first engine update,
     `MH_CreateHook`/`MH_EnableHook` failed with `MH_ERROR_MEMORY_PROTECT` (10)
-    for `Display::draw`, `GameLogic::update` and `TerrainVisual::update`, and
-    the game ended up half-modded (black screen, sound only) because active
-    mode was entered without the logic throttle. Fixed by (a) installing every
-    hook at DLL load time by signature (works alongside GenTool), and (b)
-    disabling active mode whenever an essential hook fails; failures are
-    logged once with the MH status and target bytes.
-  - GenTool has its own FPS limiter (default mode caps at ~30 FPS). With both
-    mods the game runs safely at ~30 FPS; setting GenTool's FPS Limit higher /
-    off in its in-game menu (Insert) is required for the 240 FPS mode to take
-    effect. The mod logs a note when the measured rate stays below ~75% of
-    `TargetFps` ("another limiter is active").
-  - GenTool's `d3d8.dll` is a different DLL from our `dinput8.dll`; both load
-    independently (d3d8 is loaded by WW3D when the device is created).
+    for `Display::draw`, `GameLogic::update` and `TerrainVisual::update`.
+    Installing every hook at DLL load time (before GenTool loads) avoids that;
+    essential-hook failure still disables active mode.
+  - Black screen root cause (found with window screenshots + process memory
+    probes): GenTool's `d3d8.dll` hooks `VirtualProtect` and
+    `ntdll!NtProtectVirtualMemory` in-process (hook targets at image
+    `+0x1BE740` / `+0x1BE7D0` in v8.9) and rejects protection changes on the
+    `Game.dat` image once initialized (`VirtualProtect` fails with error 87,
+    `NtProtectVirtualMemory` returns `0xC0000045`). It also runs an
+    incremental code-integrity check on a worker thread: it compares the
+    `Game.dat` image range `[0x400000, 0x943000)` (PE headers + `.text`)
+    against an XOR-0xAA encoded snapshot in its heap (`~0x543000` bytes),
+    advancing ~350 bytes per worker callback. If any live byte differs from
+    `snapshot ^ 0xAA`, it sets the mismatch flag and the game goes black once
+    the scan reaches it (~10-30 s after the code patch). The check structure
+    in the GenTool module (v8.9: module `+0x24B128`) has `+0x20` range start,
+    `+0x24` range end, `+0x34` expected buffer, `+0x38` expected buffer end,
+    `+0x40` scan step `0x55730`, `+0x44` mismatch flag. Pre-modifying both
+    disk and memory (same bytes) passed its check; modifying only memory
+    failed, confirming the snapshot is the integrity reference.
+  - Fix in `src/hooks.cpp`: every successful MinHook target is recorded
+    (`g_hookTargets`). `syncGenToolIntegrity()` runs at the start of
+    `HookEngineUpdate`: it polls for a `d3d8.dll` module inside the game
+    folder via Toolhelp32, scans its committed memory for the check structure
+    (fields matching `start == g_base`, `end - start == expectedEnd -
+    expectedBase`, readable expected buffer), logs `GenTool d3d8.dll @ 0x...:
+    code integrity snapshot sync active (N hook sites)`, and every ~10 ms
+    writes `expected[off] = live_byte ^ 0xAA` for ±8 bytes around each hook
+    target (and clears the mismatch flag). The check then passes on every
+    pass while GenTool's overlay/menu/FPS counter keep working. If the
+    structure is not found (another GenTool build), it logs a warning once.
+  - MinHook's `VirtualProtect` calls go through `FpsUnlockVirtualProtect`
+    (see the small change in `vendor/minhook/src/hook.c`), which falls back to
+    a raw `NtProtectVirtualMemory` syscall (syscall number parsed from the
+    on-disk WOW64 `ntdll.dll`, WOW64 service-call target read from an
+    unhooked in-memory `Nt*` stub) if a protection hook blocks the write.
+  - GenTool FPS behavior: while the game is in `-win` and its window is not
+    in the foreground, GenTool caps it to ~30 updates/s (log note: another
+    limiter is active); focusing the game window lets it run at the mod's
+    target (240 updates/s in menus, ~125-170 in the 4K shell map). GenTool's
+    own "FPS Limit" option in its Insert menu is a cap, not a speed-up — set
+    it high/disabled if desired. GenTool's `d3d8.dll` is separate from our
+    `dinput8.dll` connector; both load independently.
 
 ## 6. Verification notes
 
@@ -562,10 +589,13 @@ step at high FPS is expected):
 - The release build has no `-nologo`; the intro movies play for roughly two
   minutes before the shell map loads (loading happens synchronously and shows
   up as a multi-second hitch in the log). Plan test runs accordingly.
-- With GenTool's `d3d8.dll` present and its default FPS limit, the log shows
-  `~30 updates/s, 30.0 logic ticks/s` and a one-shot `note: update rate ... is
-  below TargetFps=240; another limiter is active` line; all hooks still report
-  installed and the game stays responsive.
+- With GenTool 8.9's `d3d8.dll` present, the log shows `GenTool d3d8.dll @
+  0x...: code integrity snapshot sync active (20 hook sites)` and the game
+  renders normally across GenTool's periodic integrity scans. If the windowed
+  game is not foreground, GenTool caps it to ~30 updates/s and the note
+  `another limiter is active` appears; once focused it reaches 240 updates/s
+  in menus and ~125-170 in the 4K shell map (Steam FPS overlay shows the live
+  FPS).
 - `scripts/test.ps1` runs a 32-bit host from `bin/connectors` that loads both
   `dinput8.dll` and `winmm.dll` (the connectors load `bin/fps-unlock.dll` via
   the parent-folder fallback and verify `DirectInput8Create`/`timeGetTime`).
@@ -597,6 +627,15 @@ step at high FPS is expected):
   fluently; playability rated 9.5-9.8/10 by the tester, with some custom unit
   ground ring decals showing fast alternate/merge visuals (see mods note
   above). Mod support is not guaranteed.
+- `v0.1.6-beta` GenTool 8.9 test (Steam `Game.dat`, GenTool `d3d8.dll`
+  enabled, `-win`): sync hook line logged with 20 hook sites; 96 s screenshot
+  series stayed visible through multiple integrity scan passes (only a normal
+  map-loading dark frame), 240 updates/s / 30.0 logic ticks/s in menu and
+  135-156 updates/s + 30.0 ticks/s in the 4K shell map; 2+ min live session
+  with GenTool menu opened (`Insert`) rendered correctly at 127-157 FPS shell
+  (Steam overlay: 240 in menus), 30.0 logic ticks/s, no blackouts. Without
+  GenTool (`d3d8.dll` renamed): 240.0 updates/s / 30.0 logic ticks/s and no
+  sync log line.
 
 ## 7. Porting recipe to another SAGE game
 

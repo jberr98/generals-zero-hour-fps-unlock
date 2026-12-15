@@ -2,7 +2,7 @@
 
 **Languages:** **English** | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
 
-> **Beta release (v0.1.5-beta).** This project was developed with AI assistance.
+> **Beta release (v0.1.6-beta).** This project was developed with AI assistance.
 > It is provided "as is", without warranty of any kind, and you use it at your
 > own risk. Back up your save files before testing. See [DISCLAIMER.md](DISCLAIMER.md).
 
@@ -49,13 +49,27 @@ server that does not support classic mods, this project keeps the real
 - **Core + connectors layout**: one core DLL (`fps-unlock.dll`) and thin proxy
   connectors (`dinput8.dll`, `winmm.dll`) so you can pick a DLL name that does
   not conflict with other mods in your game folder.
+- **Works alongside GenTool 8.9**: the core syncs GenTool's code-integrity
+  snapshot so GenTool's periodic check, overlay/menu and FPS counter keep
+  working with the FPS unlock enabled.
 
 ## GenTool compatibility
 
-**The current beta is NOT compatible with GenTool** (its `d3d8.dll` proxy).
-Remove or temporarily disable GenTool before testing this mod. GenTool has its
-own FPS limiter and hooks the same rendering path; combined use is not
-supported yet. Compatibility with GenTool is planned for a later release.
+**GenTool 8.9 is supported** alongside this mod (its `d3d8.dll` proxy stays in
+the game folder). GenTool periodically verifies the `Game.dat` code image
+against an encoded snapshot and blacks out the game if it sees modified code;
+`fps-unlock.dll` locates that check and keeps the snapshot in sync with its own
+hook sites, so GenTool's checker, overlay/menu (`Insert`) and this mod coexist.
+Verified in the vanilla shell map with `-win`: GenTool's menu opens and draws
+correctly, the Steam FPS overlay shows 240 FPS in menus and ~125-170 FPS in the
+4K shell map, logic stays at 30.0 ticks/s and the screen stays visible across
+repeated GenTool check passes (no blackouts).
+
+If the game seems stuck at ~30 FPS with GenTool, make sure the windowed game
+is in the foreground (GenTool caps a background window to ~30 FPS) and/or
+raise or disable GenTool's own FPS Limit in its `Insert` menu (it is a cap,
+not a speed-up). Other GenTool versions are not tested; the integrity-snapshot
+sync is located by scanning, and the log warns if it is not found.
 
 ## Mods (ShockWave and others)
 
@@ -63,10 +77,10 @@ supported yet. Compatibility with GenTool is planned for a later release.
   fluently and playability was rated **9.5–9.8/10** in that test. The core
   aims to stay out of the game's data and logic so classic mods keep working.
 - **Support for ShockWave or any other mod is NOT guaranteed.** Mods can
-  introduce new variables, assets, scripts and engine assumptions (as already
-  seen with GenTool), and some mod-specific visual quirks are out of scope.
-  Development and testing focus on **vanilla Zero Hour**; mod-specific
-  problems are not investigated in depth. Test with your own mod set.
+  introduce new variables, assets, scripts and engine assumptions, and some
+  mod-specific visual quirks are out of scope. Development and testing focus
+  on **vanilla Zero Hour**; mod-specific problems are not investigated in
+  depth. Test with your own mod set.
 - **ShockWave note:** some custom unit ground ring decals showed fast
   alternating/merging visuals in the ShockWave test. The engine's decal state
   and fade run once per logic tick (not per rendered frame), so this appears
@@ -163,7 +177,8 @@ and forward the system DLL calls to `System32`.
 - The `Save camera in replays` option can record extra replay camera messages
   at high FPS.
 - Multiplayer is intentionally left vanilla.
-- GenTool coexistence is not supported in this beta (planned).
+- GenTool 8.9 is supported; other GenTool versions are untested (if the
+  integrity-snapshot sync cannot be located, the log warns once).
 - **Mod compatibility:** tested with ShockWave (rated 9.5–9.8/10 in that
   test), but support for ShockWave and other mods is **not guaranteed**; mods
   can add new variables and assets. Focus is vanilla Zero Hour.
@@ -217,10 +232,10 @@ their exports plus safe degradation of the core outside `Game.dat`.
 Package the release ZIP (core, both connectors, example INI and docs):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v0.1.5-beta
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v0.1.6-beta
 ```
 
-Output: `bin\zh-60fps-v0.1.5-beta.zip`.
+Output: `bin\zh-60fps-v0.1.6-beta.zip`.
 
 ## How it works
 
@@ -248,6 +263,9 @@ Output: `bin\zh-60fps-v0.1.5-beta.zip`.
 - The promotion world-animation rise speed is scaled to the real render rate
   (keeping vanilla units/second), and camera shake replays the vanilla 30 Hz
   decay/oscillation step on intermediate frames.
+- When GenTool's `d3d8.dll` is loaded, the core finds GenTool's incremental
+  `Game.dat` code-integrity check and keeps its snapshot bytes in sync with the
+  patched hook sites, so GenTool's periodic verification passes.
 
 Detailed offsets, signatures, traps and a porting recipe are in
 [`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md).

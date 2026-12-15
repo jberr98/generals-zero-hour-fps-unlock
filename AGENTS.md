@@ -5,7 +5,7 @@
 - **Name:** ZH 60 FPS+ (animation/transform decoupling)
 - **Slug / folder:** `zh-60fps`
 - **Goal:** Core DLL (`fps-unlock.dll`) + thin connector DLLs for C&C Generals: Zero Hour that decouple rendering and animations from the fixed 30 Hz logic tick, allowing 240 FPS without speeding up the simulation or breaking mods.
-- **Status:** beta published (`v0.1.5-beta`); continued development (GenTool compatibility next). Focus is vanilla Zero Hour; mods (e.g. ShockWave) are tested opportunistically but not guaranteed/supported in depth.
+- **Status:** beta published (`v0.1.6-beta`); GenTool 8.9 compatibility done. Focus is vanilla Zero Hour; mods (e.g. ShockWave) are tested opportunistically but not guaranteed/supported in depth.
 - **Created:** 2026-12-14
 
 ## Stack
@@ -67,7 +67,7 @@ zh-60fps/
 | Build | `powershell -File scripts/build.ps1` |
 | Install | `powershell -File scripts/install.ps1 -Yes -Connector dinput8` (or `winmm`) |
 | Test host | `powershell -File scripts/test.ps1` |
-| Package release ZIP | `powershell -File scripts/package.ps1 -Version v0.1.5-beta` |
+| Package release ZIP | `powershell -File scripts/package.ps1 -Version v0.1.6-beta` |
 | Play test | launch `Game.dat` (or Steam) and open `fps-unlock.log` |
 
 ## Conventions
@@ -106,13 +106,14 @@ zh-60fps/
 - [x] Core + connectors split (`fps-unlock.dll` + `dinput8.dll`/`winmm.dll` connectors)
 - [x] Build-clock overlay persistence + percent interpolation (`GadgetButtonDrawInverseClock`)
 - [x] Public beta release with AI disclaimer, multilingual READMEs, install instructions and 240 FPS test notes
-- [ ] GenTool compatibility (not supported in beta; next development task)
+- [x] GenTool 8.9 compatibility (code-integrity snapshot sync + VirtualProtect syscall fallback; tested 240 FPS/30 ticks with GenTool) 
 - [ ] Full skirmish/campaign/challenge visual play-testing
 - [x] Promotion/rank-up world animation rise speed at high FPS (`GlobalData::m_levelGainAnimationZRisePerSecond` scaled to render rate)
 - [x] Camera shake 30 Hz cadence (`W3DView::update` hook replays pre-tick shake state on intermediate frames)
 - [x] "What still runs at 30 Hz" sanity checklist documented (READMEs + `docs/REVERSE_ENGINEERING.md`)
 - [x] ShockWave test result + playability rating (9.5-9.8/10) documented with explicit "mod support not guaranteed" disclaimer; vanilla-first focus
 - [x] Health bar / HUD icons follow interpolated cached position (`Thing::m_cachedPos` at Object/Drawable +0x38 patched during blend)
+- [x] GenTool 8.9 integrity snapshot sync (real black screen / delayed blackout root cause fixed)
 
 ## Decisions and notes
 
@@ -169,6 +170,14 @@ zh-60fps/
   - Vanilla smoke test on final v0.1.4 build (Steam `Game.dat`): all hooks installed incl. `W3DView::update @ 0x76d030`, `levelGainZRise=15.00`; 240 updates/s / 30.0 ticks/s in menu; shell map ~150-190 updates/s (4K) with 30.0 ticks/s, interp=354/63, parts=1726/1647; skirmish observed at engineFps=25 -> 25.0 logic ticks/s at 240 updates/s; no crashes. `v0.1.4-beta` packaged/published.
 
 - 2026-12-15 (eighth round): health bars / HUD icons stepped at 30 Hz on fast units (reported by user): `Drawable::drawIconUI` (from `W3DView::draw` -> `drawablePostDraw`, inside hooked draw) anchors icons via `Object::getHealthBoxPosition()` / `Drawable::getPosition()`, and `Thing::getPosition()` returns `&m_cachedPos` at Thing+0x38 (after Matrix3D +0x08..0x37), which `interp` did not patch (only Object+0x08 matrix; Object::reactToTransformChange syncs Drawable via setTransformMatrix, so both cachedPos copies stayed at logic-tick values). Verified layout from Thing.h and out-of-line getter `lea eax,[ecx+0x38]; ret` at 0x5A9440/0x735AB0. Fix in `src/interp.cpp`: `processObject` now receives the Drawable*; when a blend is applied save/temporarily overwrite `Object+0x38` and `Drawable+0x38` with blended translation (`mat[3]`, `mat[7]`, `mat[11]`) in Entry::savedPos/savedDrawPos, restore in `end()`. Covers health bar, veterancy, captions, ammo/contained pips, emoticons, construction percent, group/formation markers. v0.1.5-beta vanilla smoke test: 240 updates/s / 30.0 ticks/s menu, ~155-196 updates/s + 30.0 ticks/s 4K shell (`interp=354/63`, `parts=1697/1615`), no crash; visual retest by user pending.
+
+- 2026-12-15 (ninth round): GenTool 8.9 compatibility fixed. Screenshot tooling: PrintWindow(hwnd, hdc, 2) via ctypes captures the game window even occluded (~150 ms; ImageGrab on window rect needs foreground). Findings:
+  - GenTool `d3d8.dll` (image base e.g. 0x66a10000/0x69900000, SizeOfImage 0x935000) hooks `VirtualProtect` / `ntdll!NtProtectVirtualMemory` (handlers at image +0x1BE740 / +0x1BE7D0) and rejects writes to Game.dat image after init (VirtualProtect err 87; NtPVM returns 0xC0000045). Own heap pages still allowed.
+  - Black screen / delayed blackout root cause: GenTool worker threads run an incremental integrity check comparing Game.dat image `[0x400000, 0x943000)` (headers+.text) against an XOR-0xAA encoded heap snapshot (`~0x543000` bytes), ~350 bytes per worker call. Check object in GenTool module (static at module +0x24B128 for v8.9): `+0x20` start (0x400000), `+0x24` end (0x943000), `+0x34` expected buffer ptr, `+0x38` expected end, `+0x40` scan step (0x55730), `+0x44` mismatch flag; global cursor at module +0x24BA28. Mismatch → black screen once scan reaches patched bytes (~10-30 s after patch; early hooks black at first scan completion ~28-30 s). Both disk+memory patched (same bytes) passes; memory-only patch fails. Check timing measured via screenshot series: scan passes complete around ~29 s then every ~26 s.
+  - Fix in `src/hooks.cpp`: `g_hookTargets[]` records each successful MinHook target; `syncGenToolIntegrity()` called at start of `HookEngineUpdate` polls (Toolhelp32 modules) for a `d3d8.dll` in the game folder (rename-proof path check), scans its committed readable memory for the check object fields (start==g_base, end-start==expEnd-expBase, readable expected buffer, chunk>=0x1000), logs `GenTool d3d8.dll @ 0x...: code integrity snapshot sync active (N hook sites)`, then every ~10 ms writes `expected[off] = live_byte ^ 0xAA` for ±8 bytes around each hook target and clears mismatch flag. If object not found logs warning once; polling gives up after 600×100 ms.
+  - `vendor/minhook/src/hook.c`: `VirtualProtect` macro routed to host `FpsUnlockVirtualProtect` (in hooks.cpp), tries normal VirtualProtect then falls back to raw WOW64 `NtProtectVirtualMemory` syscall (naked stub uses syscall number parsed from on-disk System32/SysWOW64 ntdll export + service-call address from an unhooked in-memory Nt* stub pattern `B8 imm32 BA imm32 FF D2`). Harmless when GenTool not loaded; enables patching if protection APIs are hooked.
+  - GenTool FPS behavior: in `-win`, while game window was not foreground GenTool capped to ~30 updates/s (log note "another limiter is active"); after focusing window same run hit 240 updates/s in menu and 135-156 in 4K shell map (Steam overlay top-left showed FPS 240 then 127-157). GenTool's Insert menu opens/renders correctly alongside our mod (verified screenshots). Explain to user: if stuck at 30 with GenTool, keep windowed game foreground and raise/disable GenTool FPS Limit in Insert menu.
+  - Tests: v0.1.6 build + GenTool 8.9, `-win`: 96 s screenshot series visible through multiple scan passes (only normal map-load dark frame), 240 updates/s / 30.0 ticks/s menu, 135-156 updates/s + 30 ticks/s 4K shell; 2+ min live session with GenTool menu opened, screen visible (mean ~94-103), 127-157 FPS; without GenTool (d3d8.dll off) 240 updates/s / 30 ticks/s, no sync log line. Temp debug code removed; release notes/readmes/INSTALL/docs updated; v0.1.6-beta packaged/published.
 
 ## Out of scope
 

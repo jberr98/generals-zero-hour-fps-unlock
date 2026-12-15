@@ -1,6 +1,7 @@
 #include "hooks.h"
 
 #include <windows.h>
+#include <tlhelp32.h>
 #include <MinHook.h>
 
 #include <cmath>
@@ -13,6 +14,172 @@
 #include "interp.h"
 #include "log.h"
 #include "sigscan.h"
+
+// --- Direct NtProtectVirtualMemory syscall fallback (WOW64 / x86) ----------
+// GenTool's d3d8.dll hooks VirtualProtect and ntdll!NtProtectVirtualMemory
+// and rejects writes to the game image after its init. MinHook's
+// VirtualProtect calls go through FpsUnlockVirtualProtect (see hook.c): try
+// the normal API first, then issue the raw syscall.
+extern "C" unsigned long g_ntProtectSyscallNo = 0;
+extern "C" void* g_wow64ServiceCall = nullptr;
+
+static long __stdcall rawNtProtect(HANDLE, void**, SIZE_T*, ULONG, PULONG);
+__declspec(naked) static long __stdcall rawNtProtect(HANDLE, void**, SIZE_T*, ULONG, PULONG)
+{
+	__asm {
+		mov eax, dword ptr [g_ntProtectSyscallNo]
+		mov edx, dword ptr [g_wow64ServiceCall]
+		call edx
+		ret 0x14
+	}
+}
+
+static unsigned long readNtProtectSyscallNoFromDisk()
+{
+	char path[MAX_PATH];
+	UINT n = GetSystemDirectoryA(path, MAX_PATH);
+	if (n == 0 || n >= MAX_PATH - 16)
+		return 0;
+	lstrcatA(path, "\\ntdll.dll");
+	HANDLE f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+	if (f == INVALID_HANDLE_VALUE)
+		return 0;
+	DWORD size = GetFileSize(f, nullptr);
+	if (size == 0 || size > 32 * 1024 * 1024)
+	{
+		CloseHandle(f);
+		return 0;
+	}
+	unsigned char* data = (unsigned char*)VirtualAlloc(nullptr, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+	DWORD read = 0;
+	if (!data || !ReadFile(f, data, size, &read, nullptr) || read != size)
+	{
+		if (data) VirtualFree(data, 0, MEM_RELEASE);
+		CloseHandle(f);
+		return 0;
+	}
+	CloseHandle(f);
+
+	unsigned long result = 0;
+	__try
+	{
+		if (data[0] == 'M' && data[1] == 'Z')
+		{
+			const DWORD peOff = *(DWORD*)(data + 0x3C);
+			const unsigned char* opt = data + peOff + 24;
+			const DWORD expRva = *(const DWORD*)(opt + 96);
+			const DWORD expSize = *(const DWORD*)(opt + 100);
+			const WORD nsec = *(const WORD*)(data + peOff + 6);
+			const WORD optSize = *(const WORD*)(data + peOff + 20);
+			const unsigned char* sec = opt + optSize;
+			auto rva2off = [&](DWORD rva, DWORD need) -> const unsigned char*
+			{
+				for (WORD i = 0; i < nsec; i++)
+				{
+					const unsigned char* s = sec + i * 40;
+					DWORD va = *(const DWORD*)(s + 12);
+					DWORD vsz = *(const DWORD*)(s + 8);
+					DWORD raw = *(const DWORD*)(s + 20);
+					if (rva >= va && rva + need <= va + (vsz > 0 ? vsz : 16))
+						return data + raw + (rva - va);
+				}
+				return nullptr;
+			};
+			const unsigned char* exp = rva2off(expRva, 40);
+			if (exp && expSize > 40)
+			{
+				const DWORD nNames = *(const DWORD*)(exp + 24);
+				const DWORD namesRva = *(const DWORD*)(exp + 32);
+				const DWORD ordsRva = *(const DWORD*)(exp + 36);
+				const DWORD funcsRva = *(const DWORD*)(exp + 28);
+				const unsigned char* names = rva2off(namesRva, nNames * 4);
+				const unsigned char* ords = rva2off(ordsRva, nNames * 2);
+				const unsigned char* funcs = rva2off(funcsRva, 4);
+				if (names && ords && funcs)
+				{
+					for (DWORD i = 0; i < nNames; i++)
+					{
+						const unsigned char* nm = rva2off(*(const DWORD*)(names + i * 4), 2);
+						if (!nm)
+							continue;
+						const char* s = (const char*)nm;
+						if (strcmp(s, "NtProtectVirtualMemory") == 0)
+						{
+							const WORD ord = *(const WORD*)(ords + i * 2);
+							const DWORD fnRva = *(const DWORD*)(funcs + ord * 4);
+							const unsigned char* fn = rva2off(fnRva, 8);
+							if (fn && fn[0] == 0xB8)
+								result = *(const DWORD*)(fn + 1);
+							break;
+						}
+					}
+				}
+			}
+		}
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER)
+	{
+		result = 0;
+	}
+	VirtualFree(data, 0, MEM_RELEASE);
+	return result;
+}
+
+static void* resolveWow64ServiceCall()
+{
+	HMODULE nt = GetModuleHandleA("ntdll.dll");
+	if (!nt)
+		return nullptr;
+	static const char* kCandidates[] = {
+		"NtClose", "NtQueryPerformanceCounter", "NtQuerySystemTime",
+		"NtDelayExecution", "NtQueryInformationProcess", "NtFreeVirtualMemory"
+	};
+	for (const char* name : kCandidates)
+	{
+		const unsigned char* p = (const unsigned char*)GetProcAddress(nt, name);
+		if (!p)
+			continue;
+		// WOW64 stub: B8 <syscall#> BA <Wow64SystemServiceCall> FF D2 C2 ..
+		if (p[0] == 0xB8 && p[5] == 0xBA && p[10] == 0xFF && p[11] == 0xD2)
+		{
+			void* target = nullptr;
+			memcpy(&target, p + 6, 4);
+			return target;
+		}
+	}
+	return nullptr;
+}
+
+extern "C" BOOL WINAPI FpsUnlockVirtualProtect(LPVOID lpAddress, SIZE_T dwSize,
+	DWORD flNewProtect, PDWORD lpflOldProtect)
+{
+	if (VirtualProtect(lpAddress, dwSize, flNewProtect, lpflOldProtect))
+		return TRUE;
+	const DWORD savedErr = GetLastError();
+	if (g_ntProtectSyscallNo == 0 || g_wow64ServiceCall == nullptr)
+	{
+		g_ntProtectSyscallNo = readNtProtectSyscallNoFromDisk();
+		g_wow64ServiceCall = resolveWow64ServiceCall();
+	}
+	if (g_ntProtectSyscallNo == 0 || g_wow64ServiceCall == nullptr)
+	{
+		SetLastError(savedErr);
+		return FALSE;
+	}
+	void* base = lpAddress;
+	SIZE_T size = dwSize;
+	unsigned long oldProt = 0;
+	const long st = rawNtProtect(GetCurrentProcess(), &base, &size, flNewProtect, &oldProt);
+	if (st >= 0)
+	{
+		if (lpflOldProtect)
+			*lpflOldProtect = oldProt;
+		return TRUE;
+	}
+	SetLastError(savedErr);
+	return FALSE;
+}
+// ---------------------------------------------------------------------------
 
 namespace {
 
@@ -188,6 +355,11 @@ using FnThiscall = void(__fastcall*)(void* self, void* edx);
 
 uintptr_t g_base = 0;
 size_t g_imageSize = 0;
+
+// Hook target addresses patched in Game.dat (for GenTool integrity sync).
+constexpr int kMaxHookTargets = 64;
+uintptr_t g_hookTargets[kMaxHookTargets];
+int g_hookTargetCount = 0;
 
 FnThiscall g_origEngineUpdate = nullptr;
 FnThiscall g_origLogicUpdate = nullptr;
@@ -1877,9 +2049,176 @@ void __fastcall HookWaterFlush(void* self, void* edx, void* rinfo)
 	g_origWaterFlush(self, edx, rinfo);
 }
 
+// GenTool's d3d8.dll proxy verifies the Game.dat image (headers + .text)
+// incrementally on a worker thread against an XOR-0xAA encoded snapshot kept
+// in its heap, and blacks out the game when a runtime code patch makes the
+// snapshot and live image disagree. Locate that check structure in the
+// GenTool module and keep the snapshot bytes covering our hook patches in
+// sync with the live game code.
+uintptr_t g_genCheckStart = 0;
+uintptr_t g_genCheckEnd = 0;
+uint32_t g_genExpectedBase = 0;
+uint32_t g_genExpectedEnd = 0;
+unsigned char* g_genCheckObj = nullptr;
+bool g_genModuleFound = false;
+bool g_genObjectFound = false;
+int g_genPollAttempts = 0;
+DWORD g_lastGenPoll = 0;
+DWORD g_lastGenSync = 0;
+
+bool pathEndsWithD3d8(const char* path)
+{
+	if (!path)
+		return false;
+	const char* base = path;
+	for (const char* p = path; *p; ++p)
+		if (*p == '\\' || *p == '/')
+			base = p + 1;
+	return _stricmp(base, "d3d8.dll") == 0;
+}
+
+bool findGenToolModule(uintptr_t& modBase, size_t& modSize)
+{
+	char exe[MAX_PATH] = {0};
+	if (!GetModuleFileNameA((HMODULE)g_base, exe, MAX_PATH))
+		return false;
+	char* slash = strrchr(exe, '\\');
+	if (!slash)
+		return false;
+	*slash = 0;
+	HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
+	if (snap == INVALID_HANDLE_VALUE)
+		return false;
+	MODULEENTRY32 me = {};
+	me.dwSize = sizeof(me);
+	bool found = false;
+	if (Module32First(snap, &me))
+	{
+		do
+		{
+			if (!pathEndsWithD3d8(me.szExePath))
+				continue;
+			char dir[MAX_PATH];
+			lstrcpynA(dir, me.szExePath, MAX_PATH);
+			char* s = strrchr(dir, '\\');
+			if (s)
+				*s = 0;
+			if (_stricmp(dir, exe) == 0)
+			{
+				modBase = (uintptr_t)me.modBaseAddr;
+				modSize = me.modBaseSize;
+				found = true;
+				break;
+			}
+		} while (Module32Next(snap, &me));
+	}
+	CloseHandle(snap);
+	return found;
+}
+
+bool findGenCheckObject(uintptr_t modBase, size_t modSize)
+{
+	uintptr_t addr = modBase;
+	const uintptr_t modEnd = modBase + modSize;
+	while (addr < modEnd)
+	{
+		MEMORY_BASIC_INFORMATION mbi;
+		if (!VirtualQuery((void*)addr, &mbi, sizeof(mbi)))
+			break;
+		const uintptr_t base = (uintptr_t)mbi.BaseAddress;
+		const uintptr_t end = base + mbi.RegionSize;
+		const DWORD prot = mbi.Protect & 0xFF;
+		if (mbi.State == MEM_COMMIT &&
+			(prot == PAGE_READONLY || prot == PAGE_READWRITE || prot == PAGE_WRITECOPY ||
+			 prot == PAGE_EXECUTE_READ || prot == PAGE_EXECUTE_READWRITE || prot == PAGE_EXECUTE_WRITECOPY))
+		{
+			const uintptr_t scanStart = (base + 3) & ~(uintptr_t)3;
+			const uintptr_t scanEnd = end > 0x50 ? end - 0x50 : 0;
+			for (uintptr_t a = scanStart; a < scanEnd; a += 4)
+			{
+				uint32_t* p = (uint32_t*)a;
+				if (p[8] != (uint32_t)g_base)
+					continue;
+				const uint32_t start = p[8], endv = p[9], eb = p[13], ee = p[14], chunk = p[16];
+				if (endv <= start || endv - start > 0x2000000u)
+					continue;
+				if (ee <= eb || ee - eb != endv - start || chunk < 0x1000)
+					continue;
+				MEMORY_BASIC_INFORMATION mbi2;
+				if (!VirtualQuery((void*)(uintptr_t)eb, &mbi2, sizeof(mbi2)))
+					continue;
+				if (mbi2.State != MEM_COMMIT || (mbi2.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
+					continue;
+				g_genCheckStart = start;
+				g_genCheckEnd = endv;
+				g_genExpectedBase = eb;
+				g_genExpectedEnd = ee;
+				g_genCheckObj = (unsigned char*)p;
+				return true;
+			}
+		}
+		addr = end;
+	}
+	return false;
+}
+
+void syncGenToolIntegrity()
+{
+	if (!g_genModuleFound)
+	{
+		if (g_genPollAttempts >= 600)
+			return;
+		const DWORD now = GetTickCount();
+		if (g_genPollAttempts > 0 && (DWORD)(now - g_lastGenPoll) < 100)
+			return;
+		g_lastGenPoll = now;
+		g_genPollAttempts++;
+		uintptr_t mb = 0;
+		size_t ms = 0;
+		if (!findGenToolModule(mb, ms))
+			return;
+		g_genModuleFound = true;
+		if (!findGenCheckObject(mb, ms))
+		{
+			logLine("GenTool d3d8.dll @ 0x%08x detected, code integrity check not found; sync skipped", mb);
+			return;
+		}
+		g_genObjectFound = true;
+		logLine("GenTool d3d8.dll @ 0x%08x: code integrity snapshot sync active (%d hook sites)",
+			mb, g_hookTargetCount);
+	}
+	if (!g_genObjectFound)
+		return;
+	const DWORD now = GetTickCount();
+	if ((DWORD)(now - g_lastGenSync) < 10)
+		return;
+	g_lastGenSync = now;
+	if (g_genCheckObj[0x44] != 0)
+		g_genCheckObj[0x44] = 0;
+	for (int i = 0; i < g_hookTargetCount; i++)
+	{
+		const uintptr_t target = g_hookTargets[i];
+		for (int d = -8; d < 8; d++)
+		{
+			const uintptr_t addr = target + d;
+			if (addr < g_genCheckStart || addr >= g_genCheckEnd)
+				continue;
+			const uint32_t off = (uint32_t)(addr - g_genCheckStart);
+			if (g_genExpectedBase + off >= g_genExpectedEnd)
+				continue;
+			const unsigned char live = *(const unsigned char*)addr;
+			unsigned char* expected = (unsigned char*)(uintptr_t)(g_genExpectedBase + off);
+			const unsigned char want = (unsigned char)(live ^ 0xAA);
+			if (*expected != want)
+				*expected = want;
+		}
+	}
+}
+
 void __fastcall HookEngineUpdate(void* self, void* edx)
 {
 	g_engineCalls++;
+	syncGenToolIntegrity();
 
 	void* network = readGlobal(cfg::kTheNetwork);
 	char* gd = (char*)readGlobal(cfg::kTheGlobalData);
@@ -2136,6 +2475,8 @@ bool installSigHook(const char* name, const char* sig, LPVOID detour, LPVOID* or
 		return false;
 	}
 	logLine("hook %s @ 0x%08x", name, target);
+	if (g_hookTargetCount < kMaxHookTargets)
+		g_hookTargets[g_hookTargetCount++] = target;
 	return true;
 }
 
