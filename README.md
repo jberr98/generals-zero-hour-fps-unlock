@@ -88,25 +88,14 @@ sync is located by scanning, and the log warns if it is not found.
 
 ## Mods (ShockWave and others)
 
-- The mod was **tested with ShockWave** (skirmish/combat): the game ran
-  fluently and playability was rated **9.5–9.8/10** in that test. The core
-  aims to stay out of the game's data and logic so classic mods keep working.
-- **Support for ShockWave or any other mod is NOT guaranteed.** Mods can
-  introduce new variables, assets, scripts and engine assumptions, and some
-  mod-specific visual quirks are out of scope. Development and testing focus
-  on **vanilla Zero Hour**; mod-specific problems are not investigated in
-  depth. Test with your own mod set.
-- **ShockWave aura rings (fixed):** ShockWave's Chemical Suit
-  and aura decals are short-lived invisible `FS_FAKE` decal objects (for example
-  `ChinaChemSuitDecal`) spawned every logic tick at each affected unit. Because
-  those objects are constantly destroyed and recycled, the interpolation cache
-  in `interp.cpp` (previously keyed only by Object pointer) could interpolate a
-  newly spawned decal from a dead decal's old transform at another unit, making
-  the orange rings slide erratically between units. Fixed by treating a cache
-  slot as fresh whenever the Drawable's unique `m_id` changes or the slot was
-  not seen in the previous frame. Verified with ShockWave: the rings stay at
-  the units' feet. This is a generic core interpolation fix, not a
-  ShockWave-specific module.
+- Tested with **ShockWave** (skirmish/combat): experience was rated **10/10**,
+  even with some elements at 30 Hz. If you notice a notable minor issue that is
+  not documented, please report it; most are minor details.
+- **ShockWave and other mods:** patches and pull requests for mod compatibility
+  are welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)). Support is not
+  guaranteed: mods can introduce new variables, assets, scripts and engine
+  assumptions. Development and testing focus on **vanilla Zero Hour**; test
+  with your own mod set.
 
 ## Installation
 

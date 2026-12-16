@@ -95,28 +95,14 @@ por varredura e o log avisa se não for encontrada.
 
 ## Mods (ShockWave e outros)
 
-- O mod foi **testado com o ShockWave** (escaramuça/combate): o jogo rodou com
-  fluidez e a jogabilidade foi avaliada em **9.5–9.8/10** nesse teste. O núcleo
-  procura não alterar os dados nem a lógica do jogo para que mods clássicos
-  continuem funcionando.
-- **NÃO há garantia de suporte ao ShockWave nem a qualquer outro mod.** Mods
-  podem introduzir novas variáveis, assets, scripts e suposições do motor, e
-  alguns detalhes visuais específicos de mods ficam fora do escopo. O
-  desenvolvimento e os testes são focados no **Zero Hour vanilla**; problemas
-  específicos de mods não são investigados a fundo. Teste com o seu próprio
-  conjunto de mods.
-- **Anéis de aura do ShockWave (corrigido):** os decais de
-  traje químico e aura do ShockWave são objetos `FS_FAKE` invisíveis de curta
-  duração (por exemplo `ChinaChemSuitDecal`) criados a cada tick lógico em cada
-  unidade afetada. Como esses objetos são constantemente destruídos e
-  reciclados, o cache de interpolação em `interp.cpp` (antes indexado apenas
-  pelo ponteiro de Object) podia interpolar um decal novo a partir da
-  transformação antiga de um decal morto em outra unidade, fazendo os círculos
-  laranjas deslizarem de forma errática entre unidades. Corrigido tratando uma
-  entrada como nova quando o `m_id` único do Drawable muda ou quando ela não
-  foi vista no frame anterior. Verificado com ShockWave: os anéis permanecem
-  nos pés das unidades. É uma correção genérica do núcleo, não um módulo
-  específico do ShockWave.
+- Testado com o **ShockWave** (escaramuça/combate): experiência avaliada em
+  **10/10**, mesmo com alguns elementos a 30 Hz. Se notar algum problema menor
+  notável que não esteja documentado, avise; a maioria são detalhes menores.
+- **ShockWave e outros mods:** patches e pull requests para compatibilidade com
+  mods são bem-vindos (veja [CONTRIBUTING.md](CONTRIBUTING.md)). O suporte não é
+  garantido: mods podem introduzir novas variáveis, assets, scripts e
+  suposições do motor. O desenvolvimento e os testes são focados no **Zero Hour
+  vanilla**; teste com o seu próprio conjunto de mods.
 
 ## Instalação
 

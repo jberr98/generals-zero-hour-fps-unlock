@@ -95,28 +95,15 @@ escaneo y el log avisa si no se encuentra.
 
 ## Mods (ShockWave y otros)
 
-- El mod se **probó con ShockWave** (escaramuza/combate): el juego corrió con
-  fluidez y la jugabilidad se valoró en **9.5–9.8/10** en esa prueba. El núcleo
-  procura no tocar los datos ni la lógica del juego para que los mods clásicos
-  sigan funcionando.
-- **NO se garantiza soporte para ShockWave ni para ningún otro mod.** Los mods
-  pueden introducir nuevas variables, assets, scripts y suposiciones del motor,
-  y algunos detalles visuales propios de cada mod quedan fuera de alcance. El
-  desarrollo y las pruebas se centran en **Zero Hour vanilla**; los problemas
-  específicos de mods no se investigan a fondo. Prueba con tu propio conjunto
-  de mods.
-- **Círculos de aura de ShockWave (corregido):** los decales de
-  traje químico y aura de ShockWave son objetos `FS_FAKE` invisibles de corta
-  vida (por ejemplo `ChinaChemSuitDecal`) que se crean cada tick lógico en cada
-  unidad afectada. Como esos objetos se destruyen y reciclan constantemente, la
-  caché de interpolación de `interp.cpp` (antes indexada solo por el puntero de
-  Object) podía interpolar un decal nuevo desde la transformación antigua de un
-  decal muerto en otra unidad, haciendo que los círculos naranjas se deslizaran
-  erráticamente entre unidades. Corregido tratando una entrada como nueva
-  cuando cambia el `m_id` único del Drawable o cuando no se vio en el frame
-  anterior. Verificado con ShockWave: los círculos permanecen a los pies de las
-  unidades. Es un arreglo genérico del núcleo, no un módulo específico de
-  ShockWave.
+- Probado con **ShockWave** (escaramuza/combate): experiencia valorada en
+  **10/10**, incluso con algunos elementos a 30 Hz. Si notas algún
+  inconveniente menor notable que no esté documentado, avísanos; la mayoría son
+  detalles menores.
+- **ShockWave y otros mods:** se aceptan parches y pull requests para
+  compatibilidad con mods (ver [CONTRIBUTING.md](CONTRIBUTING.md)). El soporte
+  no está garantizado: los mods pueden introducir nuevas variables, assets,
+  scripts y suposiciones del motor. El desarrollo y las pruebas se centran en
+  **Zero Hour vanilla**; prueba con tu propio conjunto de mods.
 
 ## Instalación
 
