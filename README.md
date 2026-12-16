@@ -317,6 +317,11 @@ Output: `bin\zh-60fps-v1.0.zip`.
 Detailed offsets, signatures, traps and a porting recipe are in
 [`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md).
 
+## Support
+
+If you find this project useful and want to support its development:
+https://ko-fi.com/jberr
+
 ## Credits and license
 
 Project code is released under the MIT License; see [LICENSE](LICENSE).

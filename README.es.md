@@ -331,6 +331,11 @@ comprueba sus exports y la degradación segura del núcleo fuera de `Game.dat`.
 Detalles de offsets, firmas, trampas y receta de portado en
 [`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md) (en inglés).
 
+## Apoyo
+
+Si este proyecto te resulta útil y quieres apoyar su desarrollo:
+https://ko-fi.com/jberr
+
 ## Créditos y licencia
 
 El código del proyecto se publica bajo licencia MIT; ver [LICENSE](LICENSE).
