@@ -331,6 +331,14 @@ comprueba sus exports y la degradación segura del núcleo fuera de `Game.dat`.
 Detalles de offsets, firmas, trampas y receta de portado en
 [`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md) (en inglés).
 
+## Contribuciones
+
+Se agradecen los pull requests, especialmente para compatibilidad con mods y
+casos límite. El mod base prioriza Zero Hour vanilla; las contribuciones
+específicas de mods deben quedar aisladas y no romper vanilla ni modificar
+archivos de datos del juego. Consulta [CONTRIBUTING.md](CONTRIBUTING.md) (en
+inglés) para las pautas.
+
 ## Apoyo
 
 Si este proyecto te resulta útil y quieres apoyar su desarrollo:

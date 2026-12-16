@@ -317,6 +317,13 @@ Output: `bin\zh-60fps-v1.0.zip`.
 Detailed offsets, signatures, traps and a porting recipe are in
 [`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md).
 
+## Contributing
+
+Pull requests are welcome, especially for mod compatibility fixes and edge
+cases. The base mod targets vanilla Zero Hour first; mod-specific
+contributions should stay isolated and must not regress vanilla or change
+game data files. See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+
 ## Support
 
 If you find this project useful and want to support its development:

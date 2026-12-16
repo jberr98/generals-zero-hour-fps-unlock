@@ -27,6 +27,7 @@ $files = @(
 	@('README.es.md', 'README.es.md'),
 	@('README.pt-BR.md', 'README.pt-BR.md'),
 	@('DISCLAIMER.md', 'DISCLAIMER.md'),
+	@('CONTRIBUTING.md', 'CONTRIBUTING.md'),
 	@('LICENSE', 'LICENSE'),
 	@('docs\REVERSE_ENGINEERING.md', 'docs\REVERSE_ENGINEERING.md')
 )
