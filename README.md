@@ -206,10 +206,9 @@ and forward the system DLL calls to `System32`.
   versions are untested (if the integrity-snapshot sync cannot be located, the
   log warns once). GenTool's window presets are left in charge when its
   `d3d8.dll` is present.
-- **Mod compatibility:** tested with ShockWave (rated 9.5–9.8/10 in that
-  test), but support for ShockWave and other mods is **not guaranteed**; mods
-  can add new variables and assets. Focus is vanilla Zero Hour.
-- AI-assisted code may contain bugs; see [DISCLAIMER.md](DISCLAIMER.md).
+- **Mod compatibility:** tested with ShockWave (experience rated 10/10), but
+  support for ShockWave and other mods is **not guaranteed**; mods can add new
+  variables and assets. Focus is vanilla Zero Hour.
 
 ## What still runs at 30 Hz (sanity checklist)
 

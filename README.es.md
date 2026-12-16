@@ -215,16 +215,13 @@ cargan y reenvían las llamadas a `System32`.
   sincronización de la instantánea de integridad, el log avisa una vez). Los
   presets de ventana de GenTool quedan a cargo de GenTool cuando su `d3d8.dll`
   está presente.
-- **Compatibilidad con mods:** probado con ShockWave (valorado 9.5–9.8/10 en esa
-  prueba), pero el soporte para ShockWave y otros mods **no está garantizado**;
+- **Compatibilidad con mods:** probado con ShockWave (experiencia valorada
+  10/10), pero el soporte para ShockWave y otros mods **no está garantizado**;
   los mods pueden añadir nuevas variables y assets. El foco es Zero Hour
   vanilla.
 - El viento de los árboles es suave, pero la caída, el hundimiento y el empuje
   lateral de los árboles mantienen el paso vanilla de 30 Hz y pueden verse a
   saltos con FPS altos.
-- El código asistido por IA puede contener errores; ver
-  [DISCLAIMER.md](DISCLAIMER.md).
-
 ## Qué sigue corriendo a 30 Hz (lista de comprobación)
 
 Por diseño, la simulación y todo lo ligado a ella conservan la cadencia

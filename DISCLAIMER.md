@@ -2,9 +2,9 @@
 
 ## AI assistance
 
-This project was developed with the help of an AI coding agent. AI-generated
-code and documentation may contain errors, omissions or unexpected behavior.
-Review the source and test in your own environment before relying on it.
+This project was developed with the help of an AI coding agent. Review the
+source and test in your own environment before relying on it, as with any
+software.
 
 ## No warranty
 
