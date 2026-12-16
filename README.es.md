@@ -13,10 +13,8 @@ la simulación a velocidad vanilla (el tick lógico original de **30 Hz** por
 defecto; el ajuste de velocidad de la escaramuza sigue funcionando).
 
 **Este es el desbloqueo de FPS para el Zero Hour original, con o sin tus mods
-favoritos, no un juego de reemplazo.** A diferencia de *Zero Hour Reforged*
-(zerohour.gg), un fork separado de 64 bits con sus propias reglas, modos y
-servidor que no soporta mods clásicos, este proyecto conserva el `Game.dat`
-real, sus reglas, mapas y mods intactos.
+favoritos.** Es un mod basado en DLL: conserva el `Game.dat` real, sus reglas,
+mapas y mods intactos.
 
 ## Características
 

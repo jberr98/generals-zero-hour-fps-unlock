@@ -13,10 +13,8 @@ frame rate (**60 FPS** by default, configurable up to 1000 and tested up to
 **30 Hz** logic tick by default; the skirmish Game Speed slider still works).
 
 **This is the FPS unlock for the original Zero Hour, with or without your
-favourite mods, not a replacement game.** Unlike *Zero Hour Reforged*
-(zerohour.gg), a separate 64-bit source fork with its own rules, modes and
-server that does not support classic mods, this project keeps the real
-`Game.dat`, its rules, maps and mods untouched.
+favourite mods.** It is a DLL-based mod: the real `Game.dat`, its rules, maps
+and mods stay untouched.
 
 ## Features
 
