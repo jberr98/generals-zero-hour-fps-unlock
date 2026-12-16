@@ -1,4 +1,4 @@
-; Optional configuration for FPS Unlock for C&C Generals: Zero Hour.
+; Optional configuration for Generals Zero Hour FPS Unlock.
 ; The DLL works without this file (it uses the same values as defaults below).
 ; To change settings, copy this file next to fps-unlock.dll in the game folder
 ; as "fps-unlock.ini" and edit the values.

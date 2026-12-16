@@ -1,4 +1,4 @@
-# Desbloqueio de FPS para C&C Generals: Zero Hour (ZH 60 FPS+)
+# Generals Zero Hour FPS Unlock (ZH 60 FPS+)
 
 **Idiomas:** [English](README.md) (principal) | [Español](README.es.md) | **Português (Brasil)**
 

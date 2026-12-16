@@ -1,4 +1,4 @@
-# FPS Unlock for C&C Generals: Zero Hour (ZH 60 FPS+)
+# Generals Zero Hour FPS Unlock (ZH 60 FPS+)
 
 **Languages:** **English** | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
 
@@ -232,7 +232,7 @@ Package the release ZIP (core, both connectors, example INI and docs):
 powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v1.0.1
 ```
 
-Output: `bin\zh-60fps-v1.0.1.zip`.
+Output: `bin\generals-zero-hour-fps-unlock-v1.0.1.zip`.
 
 ## How it works
 

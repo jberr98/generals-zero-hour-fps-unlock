@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $bin = Join-Path $root 'bin'
 $stage = Join-Path $bin 'package'
-$zip = Join-Path $bin "zh-60fps-$Version.zip"
+$zip = Join-Path $bin "generals-zero-hour-fps-unlock-$Version.zip"
 
 if (-not (Test-Path (Join-Path $bin 'fps-unlock.dll'))) {
 	throw 'Missing bin\fps-unlock.dll; run scripts\build.ps1 first'
