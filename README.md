@@ -2,7 +2,7 @@
 
 **Languages:** **English** | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
 
-> **Beta release (v0.1.10-beta).** This project was developed with AI assistance.
+> **Release 1.0.** This project was developed with AI assistance.
 > It is provided "as is", without warranty of any kind, and you use it at your
 > own risk. Back up your save files before testing. See [DISCLAIMER.md](DISCLAIMER.md).
 
@@ -96,7 +96,7 @@ sync is located by scanning, and the log warns if it is not found.
   mod-specific visual quirks are out of scope. Development and testing focus
   on **vanilla Zero Hour**; mod-specific problems are not investigated in
   depth. Test with your own mod set.
-- **ShockWave aura rings (fixed in v0.1.9-beta):** ShockWave's Chemical Suit
+- **ShockWave aura rings (fixed):** ShockWave's Chemical Suit
   and aura decals are short-lived invisible `FS_FAKE` decal objects (for example
   `ChinaChemSuitDecal`) spawned every logic tick at each affected unit. Because
   those objects are constantly destroyed and recycled, the interpolation cache
@@ -181,7 +181,7 @@ active`, check for another FPS limiter (GenTool, vsync, driver cap).
 `fps-unlock.dll` is the only file that installs hooks; connectors only load it
 and forward the system DLL calls to `System32`.
 
-## Compatibility and known issues (beta)
+## Compatibility and known issues
 
 - Tested with the Steam `Game.dat` (SHA256 `420FBA1D...83EA1`) and EA App
   `game.dat` (SHA256 `253FEBA0...C0221`) 2025-02-20 builds; their
@@ -270,10 +270,10 @@ their exports plus safe degradation of the core outside `Game.dat`.
 Package the release ZIP (core, both connectors, example INI and docs):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v0.1.7-beta
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v1.0
 ```
 
-Output: `bin\zh-60fps-v0.1.7-beta.zip`.
+Output: `bin\zh-60fps-v1.0.zip`.
 
 ## How it works
 

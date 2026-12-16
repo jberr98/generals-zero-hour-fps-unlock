@@ -5,7 +5,7 @@
 - **Name:** ZH 60 FPS+ (animation/transform decoupling)
 - **Slug / folder:** `zh-60fps`
 - **Goal:** Core DLL (`fps-unlock.dll`) + thin connector DLLs for C&C Generals: Zero Hour that decouple rendering and animations from the fixed 30 Hz logic tick, allowing 240 FPS without speeding up the simulation or breaking mods.
-- **Status:** beta published (`v0.1.10-beta`); GenTool-lite features done (camera zoom-out, borderless fullscreen for `-win`, cursor lock) and GenTool 8.9 coexistence kept (not full GenTool support). Defaults: TargetFps=60, MaxCameraHeight=450 (vanilla camera max 310). ShockWave Chemical Suit/aura ring decal bug fixed in core interpolation cache (`src/interp.cpp`). Hot-path overhead reduced in v0.1.10-beta (removed per-drawable/per-call VirtualQuery in interp/HookAdjustTransform/readGlobal/frame paths; build cache only for objects under construction). Focus is vanilla Zero Hour; mods (e.g. ShockWave) are tested opportunistically but not guaranteed/supported in depth.
+- **Status:** full release published (`v1.0`, no beta label). GenTool-lite features done (camera zoom-out, borderless fullscreen for `-win`, cursor lock) and GenTool 8.9 coexistence kept (not full GenTool support). Defaults: TargetFps=60, MaxCameraHeight=450 (vanilla camera max 310). ShockWave Chemical Suit/aura ring decal bug fixed in core interpolation cache (`src/interp.cpp`). Hot-path overhead reduced (removed per-drawable/per-call VirtualQuery in interp/HookAdjustTransform/readGlobal/frame paths; build cache only for objects under construction). Focus is vanilla Zero Hour; mods (e.g. ShockWave) are tested opportunistically but not guaranteed/supported in depth.
 - **Created:** 2026-12-14
 
 ## Stack
@@ -67,7 +67,7 @@ zh-60fps/
 | Build | `powershell -File scripts/build.ps1` |
 | Install | `powershell -File scripts/install.ps1 -Yes -Connector dinput8` (or `winmm`) |
 | Test host | `powershell -File scripts/test.ps1` |
-| Package release ZIP | `powershell -File scripts/package.ps1 -Version v0.1.10-beta` |
+| Package release ZIP | `powershell -File scripts/package.ps1 -Version v1.0` |
 | Play test | launch `Game.dat` (or Steam) and open `fps-unlock.log` |
 
 ## Conventions
@@ -117,6 +117,7 @@ zh-60fps/
 - [x] GenTool-lite camera zoom-out (`MaxCameraHeight` + `DrawEntireTerrain` GlobalData override + view cached max sync; single-player/skirmish/replays only)
 - [x] Borderless fullscreen for `-win` (skipped automatically when GenTool `d3d8.dll` present) + cursor lock window thread
 - [x] ShockWave Chemical Suit/aura orange ring decals jumping between units fixed (interp cache freshness: DrawableID + consecutive-frame seen check)
+- [x] Full release 1.0 published (beta label removed; remaining caveats are edge cases/mod-specific/minor 30 Hz animations)
 - [ ] Optional later GenTool-lite extras (camera pitch/rotation, scroll-speed setting, replay controls, screenshots) — not requested yet
 
 ## Decisions and notes
@@ -174,6 +175,8 @@ zh-60fps/
   - Vanilla smoke test on final v0.1.4 build (Steam `Game.dat`): all hooks installed incl. `W3DView::update @ 0x76d030`, `levelGainZRise=15.00`; 240 updates/s / 30.0 ticks/s in menu; shell map ~150-190 updates/s (4K) with 30.0 ticks/s, interp=354/63, parts=1726/1647; skirmish observed at engineFps=25 -> 25.0 logic ticks/s at 240 updates/s; no crashes. `v0.1.4-beta` packaged/published.
 
 - 2026-12-15 (eighth round): health bars / HUD icons stepped at 30 Hz on fast units (reported by user): `Drawable::drawIconUI` (from `W3DView::draw` -> `drawablePostDraw`, inside hooked draw) anchors icons via `Object::getHealthBoxPosition()` / `Drawable::getPosition()`, and `Thing::getPosition()` returns `&m_cachedPos` at Thing+0x38 (after Matrix3D +0x08..0x37), which `interp` did not patch (only Object+0x08 matrix; Object::reactToTransformChange syncs Drawable via setTransformMatrix, so both cachedPos copies stayed at logic-tick values). Verified layout from Thing.h and out-of-line getter `lea eax,[ecx+0x38]; ret` at 0x5A9440/0x735AB0. Fix in `src/interp.cpp`: `processObject` now receives the Drawable*; when a blend is applied save/temporarily overwrite `Object+0x38` and `Drawable+0x38` with blended translation (`mat[3]`, `mat[7]`, `mat[11]`) in Entry::savedPos/savedDrawPos, restore in `end()`. Covers health bar, veterancy, captions, ammo/contained pips, emoticons, construction percent, group/formation markers. v0.1.5-beta vanilla smoke test: 240 updates/s / 30.0 ticks/s menu, ~155-196 updates/s + 30.0 ticks/s 4K shell (`interp=354/63`, `parts=1697/1615`), no crash; visual retest by user pending.
+
+- 2026-12-15 (fifteenth round): **full release 1.0** (`v1.0`, beta label removed). User confirmed shell-map performance improvement and judged general fluidity 10/10 / ready to ship, deciding remaining items are acceptable edge cases (specific mods, a few minor 30 Hz animations, CPU single-thread limits in ShockWave 4K). Removed beta wording from user-facing docs/version lines/package default: README EN/ES/PT-BR (`Release 1.0`), INSTALL (3 languages), DISCLAIMER (no "beta software" wording; GenTool coexistence caveat clarified), `scripts/package.ps1` default `v1.0`, AGENTS status. No code changes; binary unchanged from v0.1.10-beta (DLL SHA256 5ADFE63FFE59F7EED53F95B4D8FFAEB598B777C1DF3C594B0CCFC7BF25A2B15B, size 176640). Packaged `zh-60fps-v1.0.zip`, tagged/released `v1.0` (latest, not prerelease). Game folder left with latest DLL and user's `fps-unlock.ini` untouched (240 FPS / camera 450), `d3d8.dll.disabled`, no game process.
 
 - 2026-12-15 (fourteenth round): small single-thread hot-path optimization (`v0.1.10-beta`) after user asked for a small DLL win. Removed VirtualQuery (`readable`/`isReadable`) calls from per-drawable/per-frame hot paths where pointers are guaranteed live: `interp::processObject` no longer calls `readable(mat,48)` or `readable(draw+0x8C,4)` (~2 VirtualQuery per drawable per rendered frame; ~2000+ drawables in ShockWave); `HookAdjustTransform` no longer does 3 `isReadable` checks per W3DModelDraw per frame and only uses build cache when `livePct >= 0.0f` (normal/finished objects use CONSTRUCTION_COMPLETE=-1, so these previously inserted/cached every unit/building each frame and filled the 4096-entry table; now only buildings actually under construction 0..100 use the cache); `readGlobal` direct global read (no VirtualQuery per call); removed per-frame `isReadable` on fixed globals in HookDraw (lastFrame), HookEngineUpdate (frameLength, gameMode, maxFPS) and HookViewUpdate (shake fields). Kept validation on list roots/untrusted pointers. Build + test host pass; in-game vanilla smoke with user's INI (TargetFps=240, MaxCameraHeight=450; INI untouched): 239.5-240 updates/s, 30.0 logic ticks/s, 60 FPS overlay? (no new errors). No exact before/after benchmark measured; risk low. Docs/release notes/version updated; v0.1.10-beta packaged/published (game folder DLL updated, user's fps-unlock.ini untouched).
 

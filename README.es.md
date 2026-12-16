@@ -2,7 +2,7 @@
 
 **Idiomas:** [English](README.md) (principal) | **Español** | [Português (Brasil)](README.pt-BR.md)
 
-> **Versión beta (v0.1.10-beta).** Este proyecto fue desarrollado con ayuda de
+> **Versión 1.0.** Este proyecto fue desarrollado con ayuda de
 > inteligencia artificial. Se entrega "tal cual", sin garantía de ningún tipo,
 > y lo usas bajo tu propio riesgo. Haz una copia de seguridad de tus partidas
 > antes de probarlo. Consulta [DISCLAIMER.md](DISCLAIMER.md).
@@ -105,7 +105,7 @@ escaneo y el log avisa si no se encuentra.
   desarrollo y las pruebas se centran en **Zero Hour vanilla**; los problemas
   específicos de mods no se investigan a fondo. Prueba con tu propio conjunto
   de mods.
-- **Círculos de aura de ShockWave (corregido en v0.1.9-beta):** los decales de
+- **Círculos de aura de ShockWave (corregido):** los decales de
   traje químico y aura de ShockWave son objetos `FS_FAKE` invisibles de corta
   vida (por ejemplo `ChinaChemSuitDecal`) que se crean cada tick lógico en cada
   unidad afectada. Como esos objetos se destruyen y reciclan constantemente, la
@@ -191,7 +191,7 @@ TargetFps=60; another limiter is active`, revisa si hay otro limitador
 `fps-unlock.dll` es el único archivo que instala hooks; los conectores solo lo
 cargan y reenvían las llamadas a `System32`.
 
-## Compatibilidad y problemas conocidos (beta)
+## Compatibilidad y problemas conocidos
 
 - Probado con el `Game.dat` de Steam (SHA256 `420FBA1D...83EA1`) y el
   `game.dat` de EA App (SHA256 `253FEBA0...C0221`), builds del 2025-02-20; sus

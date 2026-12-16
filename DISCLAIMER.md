@@ -6,12 +6,12 @@ This project was developed with the help of an AI coding agent. AI-generated
 code and documentation may contain errors, omissions or unexpected behavior.
 Review the source and test in your own environment before relying on it.
 
-## No warranty / beta software
+## No warranty
 
-This is beta software provided "as is", without warranty of any kind, express
+This software is provided "as is", without warranty of any kind, express
 or implied, including but not limited to fitness for a particular purpose and
 non-infringement. Use it at your own risk. Back up your saves and game
-configuration before testing. The authors are not responsible for crashes,
+configuration before using it. The authors are not responsible for crashes,
 corrupted saves, bans, or any other damage arising from its use.
 
 ## Game and trademarks
@@ -28,8 +28,9 @@ of the game to use this mod.
 
 Multiplayer, online services and anti-cheat are out of scope. The mod disables
 itself in networked matches. Combining this mod with other mods or DLL proxies
-(including GenTool's `d3d8.dll` in this beta) is unsupported and may cause
-crashes, black screens or visual bugs.
+is not guaranteed and may cause crashes, black screens or visual bugs.
+GenTool's `d3d8.dll` is supported only in coexistence mode (not its full
+feature set).
 
 ## Third-party components
 

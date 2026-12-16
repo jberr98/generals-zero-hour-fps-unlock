@@ -23,7 +23,7 @@ Notes:
   looks stuck near 30 with GenTool, keep the windowed game in the foreground
   (GenTool caps background windows) and raise or disable GenTool's own FPS
   Limit in its Insert menu.
-- New in this beta: GenTool-style camera zoom-out (INI [camera]
+- New in 1.0: GenTool-style camera zoom-out (INI [camera]
   MaxCameraHeight=450, DrawEntireTerrain=1) and, when launched with -win,
   borderless fullscreen (INI [window] Borderless=1) plus cursor lock
   (CursorLock=1). Borderless is skipped automatically when GenTool d3d8.dll is
@@ -35,8 +35,8 @@ Notes:
 - By design, logic and logic-tied effects (particle simulation, terrain decal
   fades, tree toppling/sinking, rank-up animation frames, etc.) stay at 30 Hz
   or your Game Speed setting; see README.md for the sanity checklist.
-- Beta software developed with AI assistance; provided "as is", without
-  warranty. Back up your saves. See DISCLAIMER.md and LICENSE.
+- Software developed with AI assistance; provided "as is", without warranty.
+  Back up your saves. See DISCLAIMER.md and LICENSE.
 
 
 ESPAÑOL
@@ -61,7 +61,7 @@ Notas:
   Si los FPS parecen quedarse cerca de 30 con GenTool, mantén la ventana del
   juego en primer plano (GenTool limita ventanas en segundo plano) y sube o
   desactiva el FPS Limit propio de GenTool en su menú Insert.
-- Nuevo en esta beta: zoom-out de cámara estilo GenTool (INI [camera]
+- Nuevo en 1.0: zoom-out de cámara estilo GenTool (INI [camera]
   MaxCameraHeight=450, DrawEntireTerrain=1) y, al lanzar con -win, pantalla
   completa sin bordes (INI [window] Borderless=1) más bloqueo de cursor
   (CursorLock=1). El modo sin bordes se omite automáticamente si está presente
@@ -75,7 +75,7 @@ Notas:
   desvanecido de decales del terreno, caída/hundimiento de árboles, frames de
   la animación de ascenso de rango, etc.) se mantienen a 30 Hz o a tu ajuste
   Game Speed; consulta la lista de comprobación en README.es.md.
-- Software beta desarrollado con asistencia de IA; se entrega "tal cual", sin
+- Software desarrollado con asistencia de IA; se entrega "tal cual", sin
   garantía. Haz copia de seguridad de tus partidas. Ver DISCLAIMER.md y LICENSE.
 
 
@@ -101,7 +101,7 @@ Notas:
   Se o FPS parecer travado perto de 30 com o GenTool, mantenha a janela do jogo
   em primeiro plano (o GenTool limita janelas em segundo plano) e aumente ou
   desative o FPS Limit do próprio GenTool no menu Insert.
-- Novo nesta beta: zoom-out de câmera estilo GenTool (INI [camera]
+- Novo na versão 1.0: zoom-out de câmera estilo GenTool (INI [camera]
   MaxCameraHeight=450, DrawEntireTerrain=1) e, ao iniciar com -win, tela cheia
   sem bordas (INI [window] Borderless=1) mais bloqueio de cursor (CursorLock=1).
   O modo sem bordas é pulado automaticamente se o d3d8.dll do GenTool estiver
@@ -115,5 +115,5 @@ Notas:
   fade de decais do terreno, queda/afundamento de árvores, frames da animação
   de subida de patente etc.) ficam a 30 Hz ou no seu ajuste Game Speed; veja a
   lista de verificação no README.pt-BR.md.
-- Software beta desenvolvido com auxílio de IA; fornecido "como está", sem
+- Software desenvolvido com auxílio de IA; fornecido "como está", sem
   garantia. Faça backup dos seus saves. Veja DISCLAIMER.md e LICENSE.
