@@ -24,6 +24,8 @@ int main()
 		printf("LoadLibrary winmm.dll failed: %lu\n", GetLastError());
 		return 1;
 	}
+	typedef int (__cdecl *ResolveAllFn)(void);
+	ResolveAllFn resolveAll = (ResolveAllFn)(void*)GetProcAddress(wmm, "winmm_resolve_all");
 	typedef DWORD (WINAPI *TimeGetTimeFn)(void);
 	TimeGetTimeFn tgt = (TimeGetTimeFn)(void*)GetProcAddress(wmm, "timeGetTime");
 	printf("winmm=%p timeGetTime=%p", (void*)wmm, (void*)tgt);
@@ -39,6 +41,19 @@ int main()
 		rc = 2;
 	}
 	printf("\n");
+
+	if (!resolveAll)
+	{
+		printf("winmm_resolve_all not exported\n");
+		rc = 2;
+	}
+	else
+	{
+		const int resolved = resolveAll();
+		printf("winmm resolved exports=%d/192\n", resolved);
+		if (resolved != 192)
+			rc = 4;
+	}
 
 	Sleep(500); // let the core init thread finish
 	return rc;

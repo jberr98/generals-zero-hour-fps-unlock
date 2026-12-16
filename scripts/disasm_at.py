@@ -17,7 +17,7 @@ def main():
     pe = PE(path)
     code = pe.read(va, 512)
     if not code:
-        print('VA fuera del binario')
+        print('VA outside the binary')
         return 1
 
     md = Cs(CS_ARCH_X86, CS_MODE_32)

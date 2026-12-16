@@ -192,3 +192,4 @@ EXPORTS
     WOW32DriverCallback=winmm_stub_189
     WOW32ResolveMultiMediaHandle=winmm_stub_190
     WOWAppExit=winmm_stub_191
+    winmm_resolve_all

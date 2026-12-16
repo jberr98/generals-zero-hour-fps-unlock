@@ -49,7 +49,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
 	if (reason == DLL_PROCESS_ATTACH)
 	{
 		DisableThreadLibraryCalls(inst);
-		loadFpsUnlockCore(inst);
+		loadFpsUnlockCoreAsync(inst);
 	}
 	return TRUE;
 }

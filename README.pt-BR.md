@@ -230,10 +230,11 @@ Saídas:
 - `bin\connectors\dinput8.dll`
 - `bin\connectors\winmm.dll`
 
-Instalação com o script (grava na pasta do jogo; confirmar com `-Yes`):
+Instalação com o script (grava na pasta do jogo; confirmar com `-Yes`
+e informar a pasta do jogo com `-GameDir`):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Yes -Connector dinput8
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Yes -Connector dinput8 -GameDir "C:\Steam\steamapps\common\Command & Conquer Generals - Zero Hour"
 # ou: -Connector winmm
 ```
 

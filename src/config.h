@@ -17,9 +17,7 @@ constexpr uintptr_t kTheGameClient = 0x639B18;
 constexpr uintptr_t kTheNetwork    = 0x63984C;
 constexpr uintptr_t kTheDisplay    = 0x6385E8;
 constexpr uintptr_t kTheGlobalData = 0x6381BC;
-constexpr uintptr_t kTheTerrainVisual = 0x63A1A4;      // 0xA3A1A4 - 0x400000
 constexpr uintptr_t kWaterTransparency = 0x63CFE8;     // OVERRIDE<WaterTransparencySetting>
-constexpr uintptr_t kTheParticleSystemManager = 0x639CCC; // 0xA39CCC
 
 // ParticleSystemManager / ParticleSystem / Particle fields (from
 // ParticleSystemManager::update and W3DParticleSystemManager::doParticles).
@@ -53,9 +51,7 @@ constexpr int kVerticalScrollSpeedFactorOffset = 0x7DC;
 constexpr int kScrollAmountCutoffOffset = 0x7E0;
 constexpr int kCameraAdjustSpeedOffset = 0x7E4;        // m_cameraAdjustSpeed
 constexpr int kDrawEntireTerrainOffset = 0x3F;         // m_drawEntireTerrain
-constexpr int kCameraHeightOffset = 0x174;             // m_cameraHeight
 constexpr int kMaxCameraHeightOffset = 0x178;          // m_maxCameraHeight
-constexpr int kMinCameraHeightOffset = 0x17C;          // m_minCameraHeight
 
 // View base fields (currentView(); W3DView::update this = view + 0x7C).
 constexpr int kViewMaxCameraHeightOffset = 0x38;
@@ -90,8 +86,6 @@ constexpr uintptr_t kGameLogicIsPaused = 0xA4590;
 
 // GameLogic::m_gameMode (read in GameLogic::update; see GameLogic.h enum).
 constexpr int kGameModeOffset = 0x94;
-constexpr int kGameModeShell = 4;
-constexpr int kGameModeNone = 6;
 
 // Vanilla value of TheW3DFrameLengthInMsec (1000/30).
 constexpr int kVanillaFrameLengthMs = 33;

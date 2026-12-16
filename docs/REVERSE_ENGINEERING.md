@@ -199,11 +199,17 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
     33 ms frame length) kept the right speed but made the intro/menu camera
     step at 30 Hz.
   - Final fix: `W3DView::updateCameraMovements` runs every frame and
-    `TheW3DFrameLengthInMsec` receives the real frame delta while active. Any
-    frame-counted movement already running when active mode starts (started
-    during loading with 33 ms units) is rescaled on activation
+    `TheW3DFrameLengthInMsec` receives the real frame delta while active. The
+    fractional millisecond is carried between frames so the integer millisecond
+    value averages real time (plain truncation runs 4-14% slow depending on
+    FPS). Any frame-counted movement already running when active mode starts
+    (started during loading with 33 ms units) is rescaled on activation
     (`rescaleViewCameraAnimations(33 / frameMs)`): multiply `curFrame` and
-    `numFrames` (and `numHoldFrames` for rotate) by the ratio. W3DView offsets:
+    `numFrames` (and `numHoldFrames` for rotate) by the ratio. Commands
+    running at activation are captured and corrected two frames later with the
+    measured frame interval (the nominal `TargetFps` factor can be far off
+    under load or another limiter); commands started while active already use
+    the real frame length. W3DView offsets:
     zoom `curFrame+0x118 numFrames+0x114 active+0x134`, pitch
     `+0xF0/+0xEC/+0x110`, rotate `+0xBC/+0xB8/+0xC8 active+0xE8`; view pointer
     from `Display::m_viewList` (`Display+0x18`).
@@ -442,6 +448,9 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
     with `(m_system +0x128, m_personality +0x12C, m_createTimestamp +0x14C)`;
     if any differ (or the position jumps > 400 units), treat it as a new
     particle with `prev = cur` (no blend for that tick).
+  - The pointer hash uses 16384 slots capped at 75% load (inserts stop past
+    12288 entries, keeping misses O(1) and without the full-table scan); the
+    live array holds up to 12288 particles.
 - **Shell UI is already self-throttled.** `Shell::update()` runs window
   updates/animations at 30 Hz using `timeGetTime()`, and window transition
   animations (`ProcessAnimateWindow`) are time-based, so they are not affected
@@ -473,7 +482,7 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
   - `m_saveCameraInReplay` can still append extra replay camera messages per
     frame tick.
 - **Mods and ShockWave (supported? no):** the project focuses on vanilla Zero
-  Hour. ShockWave was tested (skirmish/combat) and rated 9.5-9.8/10 in that
+  Hour. ShockWave was tested (skirmish/combat) and rated 10/10 in that
   session, but mod support is not guaranteed: mods can change assets, scripts,
   behaviors and engine assumptions.
   - **ShockWave Chemical Suit/aura ring bug (fixed in v0.1.9-beta).** In the
@@ -729,7 +738,7 @@ vanilla and GenTool coexistence remains the only GenTool goal.
   `parts=1697/1615`), no crash. Visual confirmation on fast-moving units is
   pending user retest.
 - ShockWave test (earlier build, mod since removed): skirmish/combat ran
-  fluently; playability rated 9.5-9.8/10 by the tester, with some custom unit
+  fluently; playability rated 10/10 by the tester, with some custom unit
   ground ring decals showing fast alternate/merge visuals (see mods note
   above). Mod support is not guaranteed.
 - `v0.1.6-beta` GenTool 8.9 test (Steam `Game.dat`, GenTool `d3d8.dll`

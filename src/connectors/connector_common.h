@@ -38,3 +38,18 @@ inline HMODULE loadFpsUnlockCore(HMODULE self)
 	}
 	return core;
 }
+
+inline DWORD WINAPI loadCoreThreadProc(LPVOID self)
+{
+	loadFpsUnlockCore((HMODULE)self);
+	return 0;
+}
+
+// LoadLibrary must not run inside DllMain (loader lock): let a short worker
+// thread load the core, blocking on the loader lock until DllMain returns.
+inline void loadFpsUnlockCoreAsync(HMODULE self)
+{
+	HANDLE th = CreateThread(nullptr, 0, loadCoreThreadProc, self, 0, nullptr);
+	if (th)
+		CloseHandle(th);
+}

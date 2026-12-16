@@ -9,7 +9,7 @@
 int loadAsiPlugins(const char* dir)
 {
 	char pattern[MAX_PATH];
-	_snprintf(pattern, MAX_PATH, "%s\\*.asi", dir);
+	snprintf(pattern, MAX_PATH, "%s\\*.asi", dir);
 
 	WIN32_FIND_DATAA fd;
 	HANDLE h = FindFirstFileA(pattern, &fd);
@@ -26,7 +26,7 @@ int loadAsiPlugins(const char* dir)
 			continue;
 
 		char full[MAX_PATH];
-		_snprintf(full, MAX_PATH, "%s\\%s", dir, fd.cFileName);
+		snprintf(full, MAX_PATH, "%s\\%s", dir, fd.cFileName);
 		HMODULE m = LoadLibraryA(full);
 		logLine("asi: %s -> %p", fd.cFileName, m);
 		if (m)

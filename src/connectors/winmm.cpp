@@ -59,9 +59,21 @@ static const char* const kWinmmNames[192] = {
     "wod32Message", "WOW32DriverCallback", "WOW32ResolveMultiMediaHandle", "WOWAppExit",
 };
 
+extern "C" void* __cdecl winmmResolveStub(int idx);
+
+// Lazy resolution on first call keeps LoadLibrary out of DllMain (loader lock)
+// while preserving every forwarded function's calling convention: the helper
+// only clobbers eax/ecx/edx and the original stack arguments are untouched.
 #define WINMM_STUB(i) \
     extern "C" __declspec(naked) void winmm_stub_##i(void) { \
-        __asm jmp dword ptr [g_winmm_proxy_ptrs + i*4] \
+        __asm mov eax, dword ptr [g_winmm_proxy_ptrs + i*4] \
+        __asm test eax, eax \
+        __asm jnz winmm_ready_##i \
+        __asm push i \
+        __asm call winmmResolveStub \
+        __asm add esp, 4 \
+        __asm winmm_ready_##i: \
+        __asm jmp eax \
     }
 WINMM_STUB(0)
 WINMM_STUB(1)
@@ -266,15 +278,44 @@ static HMODULE loadSystemWinmm()
     return LoadLibraryA(path);
 }
 
+static INIT_ONCE g_winmmOnce = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK initWinmmOnce(PINIT_ONCE, PVOID, PVOID*)
+{
+    HMODULE real = loadSystemWinmm();
+    if (!real)
+        return FALSE;
+    for (int i = 0; i < 192; i++)
+        g_winmm_proxy_ptrs[i] = (void*)GetProcAddress(real, kWinmmNames[i]);
+    return TRUE;
+}
+
+extern "C" void* __cdecl winmmResolveStub(int idx)
+{
+    InitOnceExecuteOnce(&g_winmmOnce, initWinmmOnce, nullptr, nullptr);
+    if (idx < 0 || idx >= 192)
+        return nullptr;
+    return g_winmm_proxy_ptrs[idx];
+}
+
+extern "C" int __cdecl winmm_resolve_all(void)
+{
+    InitOnceExecuteOnce(&g_winmmOnce, initWinmmOnce, nullptr, nullptr);
+    int ok = 0;
+    for (int i = 0; i < 192; i++)
+    {
+        if (g_winmm_proxy_ptrs[i])
+            ok++;
+    }
+    return ok;
+}
+
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
 {
     if (reason == DLL_PROCESS_ATTACH)
     {
         DisableThreadLibraryCalls(inst);
-        HMODULE real = loadSystemWinmm();
-        for (int i = 0; i < 192; i++)
-            g_winmm_proxy_ptrs[i] = real ? (void*)GetProcAddress(real, kWinmmNames[i]) : nullptr;
-        loadFpsUnlockCore(inst);
+        loadFpsUnlockCoreAsync(inst);
     }
     return TRUE;
 }

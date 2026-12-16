@@ -7,18 +7,12 @@
 static CRITICAL_SECTION g_cs;
 static bool g_csReady = false;
 static HANDLE g_file = INVALID_HANDLE_VALUE;
-static char g_path[MAX_PATH] = {0};
 
 static bool openLog(const char* path)
 {
 	g_file = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
 		nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-	if (g_file != INVALID_HANDLE_VALUE)
-	{
-		lstrcpynA(g_path, path, MAX_PATH);
-		return true;
-	}
-	return false;
+	return g_file != INVALID_HANDLE_VALUE;
 }
 
 void logInit(HMODULE self)
@@ -36,14 +30,14 @@ void logInit(HMODULE self)
 		*slash = 0;
 
 	char path[MAX_PATH];
-	_snprintf(path, MAX_PATH, "%s\\fps-unlock.log", mod);
+	snprintf(path, MAX_PATH, "%s\\fps-unlock.log", mod);
 
 	if (!openLog(path))
 	{
 		// Game folder not writable (e.g. Program Files): fall back to TEMP.
 		char tmp[MAX_PATH] = {0};
 		GetTempPathA(MAX_PATH, tmp);
-		_snprintf(path, MAX_PATH, "%sfps-unlock.log", tmp);
+		snprintf(path, MAX_PATH, "%sfps-unlock.log", tmp);
 		openLog(path);
 	}
 }

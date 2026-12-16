@@ -12,7 +12,7 @@ class PE:
         opt = pe + 24
         magic = struct.unpack_from('<H', d, opt)[0]
         if magic != 0x10B:
-            raise ValueError('no es PE32')
+            raise ValueError('not PE32')
         self.image_base = struct.unpack_from('<I', d, opt + 28)[0]
         opt_size = struct.unpack_from('<H', d, pe + 20)[0]
         sec = opt + opt_size

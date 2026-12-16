@@ -209,9 +209,9 @@ void loadOptions()
 		*slash = 0;
 
 	char ini[MAX_PATH];
-	_snprintf(ini, MAX_PATH, "%s\\fps-unlock.ini", exe);
+	snprintf(ini, MAX_PATH, "%s\\fps-unlock.ini", exe);
 	if (GetFileAttributesA(ini) == INVALID_FILE_ATTRIBUTES)
-		_snprintf(ini, MAX_PATH, "%s\\zh-60fps.ini", exe); // legacy name
+		snprintf(ini, MAX_PATH, "%s\\zh-60fps.ini", exe); // legacy name
 
 	g_opt.targetFps = GetPrivateProfileIntA("fps", "TargetFps", cfg::kTargetFps, ini);
 	g_opt.logicHz = GetPrivateProfileIntA("fps", "LogicHz", cfg::kLogicHz, ini);
@@ -378,14 +378,10 @@ FnThiscall g_origEngineUpdate = nullptr;
 FnThiscall g_origLogicUpdate = nullptr;
 FnThiscall g_origDraw = nullptr;
 FnThiscall g_origTerrainVisualUpdate = nullptr;
-bool g_logicHooked = false;
-bool g_displayHooked = false;
-bool g_terrainVisualHooked = false;
 
 // WaterTracksRenderSystem::flush(this, edx dummy, rinfo on stack).
 using WaterFlushFn = void(__fastcall*)(void* self, void* edx, void* rinfo);
 WaterFlushFn g_origWaterFlush = nullptr;
-bool g_waterFlushHooked = false;
 double g_waveAccum = 0.0;
 double g_waveLastMs = 0.0;
 bool g_waveClockValid = false;
@@ -396,9 +392,7 @@ bool g_waveClockValid = false;
 // keyboard camera controls.
 using TransitionsFn = void(__fastcall*)(void* self, void* edx);
 TransitionsFn g_origTransitionsUpdate = nullptr;
-bool g_transitionsHooked = false;
 TransitionsFn g_origInGameUIUpdate = nullptr;
-bool g_inGameUIHooked = false;
 
 // W3DView::update() camera shake: m_shakeAngleCos / m_shakeAngleSin /
 // m_shakeIntensity at entry-ecx +0x24 / +0x28 / +0x2C (m_shakeOffset is
@@ -494,7 +488,6 @@ struct BuildCacheEntry
 };
 constexpr int kBuildSlots = 4096;
 BuildCacheEntry g_buildCache[kBuildSlots];
-int g_buildBlended = 0;
 double g_drawNowMs = 0.0;
 
 // Particle interpolation between logic steps (rendering-only; simulation stays
@@ -529,13 +522,15 @@ struct ParticleLive
 	double changeMs;
 	bool dirty;
 };
-constexpr int kParticleSlots = 4096;
-ParticleHashEntry g_particleHash[kParticleSlots];
-ParticleLive g_particleLive[kParticleSlots];
+constexpr int kParticleHashSlots = 16384;     // power of two, max load 75%
+constexpr int kParticleLiveSlots = 12288;
+constexpr int kParticleHashMaxLoad = (kParticleHashSlots / 4) * 3;
+ParticleHashEntry g_particleHash[kParticleHashSlots];
+ParticleLive g_particleLive[kParticleLiveSlots];
+int g_particleHashCount = 0;
 int g_particleLiveCount = 0;
 int g_particleTracked = 0;
 int g_particleBlended = 0;
-uint32_t g_particlePatchFrame = 0;
 using ParticleMgrUpdateFn = void(__fastcall*)(void* self, void* edx);
 ParticleMgrUpdateFn g_origParticleManagerUpdate = nullptr;
 
@@ -549,18 +544,20 @@ bool g_lowRateHintLogged = false;
 // Drawable::calcPhysicsXform cache: per-drawable PhysicsXformInfo (4 floats).
 using CalcPhysFn = unsigned char(__fastcall*)(void* self, void* edx, void* info);
 CalcPhysFn g_origCalcPhysicsXform = nullptr;
-bool g_calcPhysicsHooked = false;
 
 struct PhysCacheEntry
 {
 	void* drawable;
+	uint32_t drawableId;
 	float prev[4];
 	float cur[4];
 	double changeMs;
 	bool valid;
 };
-constexpr int kPhysSlots = 2048;
+constexpr int kPhysSlots = 4096;
+constexpr int kPhysDrawableIdOffset = 0x8C; // Drawable::m_id
 PhysCacheEntry g_physCache[kPhysSlots];
+int g_physCount = 0;
 int g_lastLoadScreen = -1;
 int g_lastFpsLimit = -1;
 
@@ -609,9 +606,12 @@ struct TurretCacheEntry
 	float prevPitch;
 	float curPitch;
 	double changeMs;
+	uint32_t seenGen;
 };
 constexpr int kTurretSlots = 2048;
 TurretCacheEntry g_turretCache[kTurretSlots];
+int g_turretCount = 0;
+uint32_t g_turretGen = 1;
 
 using SyncFn = void(__cdecl*)(unsigned int);
 SyncFn g_origSync = nullptr;
@@ -643,8 +643,11 @@ float g_vanillaCameraAdjust = 1.0f;
 bool g_viewCutoffSaved = false;
 float g_vanillaViewCutoff = 10.0f;
 double g_measuredRate = 0.0;
+double g_activeIntervalSumMs = 0.0;
+int g_activeIntervalCount = 0;
 uint64_t g_rateCount = 0;
 DWORD g_rateWindowStart = 0;
+double g_frameLenResidual = 0.0;
 
 // Promotion world animation (InGameUI::updateAndDrawWorldAnimations) adds
 // m_zRisePerSecond / 30 to Z on every preDraw call, once per rendered frame.
@@ -667,6 +670,21 @@ const void* g_camViewPtr = nullptr;
 bool g_viewMaxSaved = false;
 float g_vanillaViewMaxCameraHeight = 0.0f;
 float g_viewMaxScale = 1.0f;
+
+// Activation rescale of frame-counted scripted camera moves in progress:
+// capture the commands at activation, then convert them once the real frame
+// interval has been measured (two frames later) so the factor follows the
+// actual update rate, not TargetFps.
+struct CamAnimSnap
+{
+	bool valid;
+	int curFrame;
+	int numFrames;
+	int holdFrames;
+};
+CamAnimSnap g_camSnap[3] = {};
+bool g_camRescalePending = false;
+double g_camSnapScale = 1.0;
 
 uint64_t g_engineCalls = 0;
 uint64_t g_logicTicks = 0;
@@ -708,7 +726,6 @@ double qpcToMs(const LARGE_INTEGER& t)
 void buildCacheReset()
 {
 	memset(g_buildCache, 0, sizeof(g_buildCache));
-	g_buildBlended = 0;
 }
 
 BuildCacheEntry* buildFind(void* obj, bool create)
@@ -844,8 +861,10 @@ void forEachParticle(void* mgr, Fn&& fn)
 
 ParticleHashEntry* particleHashFind(void* p, bool insert)
 {
-	uint32_t idx = (uint32_t)(((uintptr_t)p >> 4) * 2654435761u) & (kParticleSlots - 1);
-	for (int i = 0; i < kParticleSlots; i++)
+	if (insert && g_particleHashCount >= kParticleHashMaxLoad)
+		return nullptr; // keep load below 75% so probes stay short
+	uint32_t idx = (uint32_t)(((uintptr_t)p >> 4) * 2654435761u) & (kParticleHashSlots - 1);
+	for (int i = 0; i < kParticleHashSlots; i++)
 	{
 		ParticleHashEntry& e = g_particleHash[idx];
 		if (e.p == p)
@@ -855,9 +874,10 @@ ParticleHashEntry* particleHashFind(void* p, bool insert)
 			if (!insert)
 				return nullptr;
 			e.p = p;
+			g_particleHashCount++;
 			return &e;
 		}
-		idx = (idx + 1) & (kParticleSlots - 1);
+		idx = (idx + 1) & (kParticleHashSlots - 1);
 	}
 	return nullptr;
 }
@@ -878,10 +898,10 @@ void particleInterpReset()
 {
 	memset(g_particleLive, 0, sizeof(g_particleLive));
 	memset(g_particleHash, 0, sizeof(g_particleHash));
+	g_particleHashCount = 0;
 	g_particleLiveCount = 0;
 	g_particleTracked = 0;
 	g_particleBlended = 0;
-	g_particlePatchFrame = 0;
 }
 
 void particleInterpApply(double nowMs, double stepMs)
@@ -931,6 +951,7 @@ void __fastcall HookParticleManagerUpdate(void* self, void* edx)
 	particleRestore();
 
 	memset(g_particleHash, 0, sizeof(g_particleHash));
+	g_particleHashCount = 0;
 	forEachParticle(self, [&](void* p, const ParticleState& st) {
 		ParticleHashEntry* h = particleHashFind(p, true);
 		if (h)
@@ -953,7 +974,7 @@ void __fastcall HookParticleManagerUpdate(void* self, void* edx)
 	g_particleBlended = 0;
 
 	forEachParticle(self, [&](void* p, const ParticleState& st) {
-		if (g_particleLiveCount >= kParticleSlots)
+		if (g_particleLiveCount >= kParticleLiveSlots)
 			return;
 		ParticleLive& lp = g_particleLive[g_particleLiveCount++];
 		lp.p = p;
@@ -1050,7 +1071,6 @@ void __fastcall HookAdjustTransform(void* self, void* edx, void* mtx)
 					float interp = e->prev + (e->cur - e->prev) * (float)alpha;
 					*(float*)((char*)obj + cfg::kObjectConstructionPercentOffset) = interp;
 					patched = true;
-					g_buildBlended++;
 				}
 			}
 		}
@@ -1193,15 +1213,45 @@ void __fastcall HookHandleRecoil(void* self, void* edx)
 	g_recoilScaledCount = 0;
 }
 
-TurretCacheEntry* turretCacheFind(void* ai, int turret, bool create)
+void turretCacheRebuild()
 {
+	static TurretCacheEntry tmp[kTurretSlots];
+	memset(tmp, 0, sizeof(tmp));
+	int kept = 0;
+	for (int i = 0; i < kTurretSlots; i++)
+	{
+		TurretCacheEntry& e = g_turretCache[i];
+		if (e.ai == nullptr)
+			continue;
+		if (e.seenGen != g_turretGen && e.seenGen != g_turretGen - 1)
+			continue; // drop dead AI entries
+		uint32_t idx = (uint32_t)((((uintptr_t)e.ai >> 4) * 2654435761u) ^
+			((uint32_t)e.turret * 2246822519u)) & (kTurretSlots - 1);
+		while (tmp[idx].ai != nullptr)
+			idx = (idx + 1) & (kTurretSlots - 1);
+		tmp[idx] = e;
+		kept++;
+	}
+	memcpy(g_turretCache, tmp, sizeof(g_turretCache));
+	g_turretCount = kept;
+}
+
+TurretCacheEntry* turretCacheFind(void* ai, int turret, bool create, bool& fresh)
+{
+	fresh = false;
+	if (create && g_turretCount >= (kTurretSlots * 3) / 4)
+		turretCacheRebuild();
 	uint32_t idx = (uint32_t)((((uintptr_t)ai >> 4) * 2654435761u) ^
 		((uint32_t)turret * 2246822519u)) & (kTurretSlots - 1);
 	for (int i = 0; i < kTurretSlots; i++)
 	{
 		TurretCacheEntry& e = g_turretCache[idx];
 		if (e.ai == ai && e.turret == turret)
+		{
+			if (e.seenGen != g_turretGen && e.seenGen != g_turretGen - 1)
+				fresh = true; // AI was not rendered last frame: view changed/recycled
 			return &e;
+		}
 		if (e.ai == nullptr)
 		{
 			if (!create)
@@ -1209,11 +1259,25 @@ TurretCacheEntry* turretCacheFind(void* ai, int turret, bool create)
 			memset(&e, 0, sizeof(e));
 			e.ai = ai;
 			e.turret = turret;
+			g_turretCount++;
+			fresh = true;
 			return &e;
 		}
 		idx = (idx + 1) & (kTurretSlots - 1);
 	}
 	return nullptr;
+}
+
+void turretFrameBegin()
+{
+	if (g_turretGen == 0xFFFFFFFFu)
+	{
+		memset(g_turretCache, 0, sizeof(g_turretCache));
+		g_turretCount = 0;
+		g_turretGen = 1;
+	}
+	else
+		g_turretGen++;
 }
 
 // AIUpdateInterface::getTurretRotAndPitch(): logic still reads the exact
@@ -1230,14 +1294,16 @@ unsigned char __fastcall HookGetTurretRotAndPitch(void* self, void* edx, int tur
 	if (!angle || !pitch)
 		return r;
 
-	TurretCacheEntry* e = turretCacheFind(self, turret, true);
+	bool fresh = false;
+	TurretCacheEntry* e = turretCacheFind(self, turret, true, fresh);
 	if (!e)
 		return r;
+	e->seenGen = g_turretGen;
 	const float curAngle = *angle;
 	const float curPitch = *pitch;
 	const double stepMs = 1000.0 / logicHzNow();
 	const double changeMs = g_tickClockValid ? g_tickTimeMs : g_drawNowMs;
-	if (!e->initialized)
+	if (!e->initialized || fresh)
 	{
 		e->prevAngle = e->curAngle = curAngle;
 		e->prevPitch = e->curPitch = curPitch;
@@ -1727,8 +1793,7 @@ void __fastcall HookDraw(void* self, void* edx)
 		gd[cfg::kUseFpsLimitOffset] = 0;
 	}
 
-	if (readGlobal(cfg::kTheNetwork) == nullptr)
-		*(unsigned int*)(g_base + cfg::kLastFrame) = 0xFFFFFFFF;
+	*(unsigned int*)(g_base + cfg::kLastFrame) = 0xFFFFFFFF;
 
 	LARGE_INTEGER now;
 	QueryPerformanceCounter(&now);
@@ -1750,7 +1815,7 @@ void __fastcall HookDraw(void* self, void* edx)
 	}
 	g_lastRecoilDrawMs = nowMs;
 	const double stepMs = 1000.0 / logicHzNow();
-	g_particlePatchFrame++;
+	turretFrameBegin();
 	particleInterpApply(nowMs, stepMs);
 	if (g_origInverseClock)
 	{
@@ -2028,22 +2093,41 @@ void __fastcall HookKeyboardStream(void* self, void* edx)
 void physCacheReset()
 {
 	memset(g_physCache, 0, sizeof(g_physCache));
+	g_physCount = 0;
 }
 
-PhysCacheEntry* physFind(void* drawable, bool create)
+PhysCacheEntry* physFind(void* drawable, uint32_t drawableId, bool create)
 {
+	if (create && g_physCount >= (kPhysSlots * 3) / 4)
+	{
+		// Rare in huge scenes: rebuild instead of probing a nearly full table.
+		// Entries repopulate on the following ticks.
+		memset(g_physCache, 0, sizeof(g_physCache));
+		g_physCount = 0;
+	}
 	uint32_t idx = (uint32_t)(((uintptr_t)drawable >> 4) * 2654435761u) & (kPhysSlots - 1);
 	for (int i = 0; i < kPhysSlots; i++)
 	{
 		PhysCacheEntry& e = g_physCache[idx];
 		if (e.drawable == drawable)
+		{
+			if (e.drawableId != drawableId)
+			{
+				// Drawable address recycled for a new unit.
+				memset(&e, 0, sizeof(e));
+				e.drawable = drawable;
+				e.drawableId = drawableId;
+			}
 			return &e;
+		}
 		if (e.drawable == nullptr)
 		{
 			if (!create)
 				return nullptr;
 			memset(&e, 0, sizeof(e));
 			e.drawable = drawable;
+			e.drawableId = drawableId;
+			g_physCount++;
 			return &e;
 		}
 		idx = (idx + 1) & (kPhysSlots - 1);
@@ -2062,9 +2146,10 @@ unsigned char __fastcall HookCalcPhysicsXform(void* self, void* edx, void* info)
 	if (g_activeState != 1)
 		return g_origCalcPhysicsXform(self, edx, info);
 
+	const uint32_t drawableId = self ? *(const uint32_t*)((const char*)self + kPhysDrawableIdOffset) : 0;
 	if (!g_tickThisUpdate)
 	{
-		PhysCacheEntry* e = physFind(self, false);
+		PhysCacheEntry* e = physFind(self, drawableId, false);
 		if (!e || !e->valid)
 			return 0;
 		double alpha = (g_drawNowMs - e->changeMs) / (1000.0 / logicHzNow());
@@ -2079,7 +2164,7 @@ unsigned char __fastcall HookCalcPhysicsXform(void* self, void* edx, void* info)
 
 	float next[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 	const unsigned char r = g_origCalcPhysicsXform(self, edx, next);
-	PhysCacheEntry* e = physFind(self, true);
+	PhysCacheEntry* e = physFind(self, drawableId, true);
 	if (!e)
 	{
 		if (r)
@@ -2111,21 +2196,38 @@ unsigned char __fastcall HookCalcPhysicsXform(void* self, void* edx, void* info)
 	return 1;
 }
 
-// Rescales in-progress frame-counted scripted camera animations (rotate,
-// pitch, zoom) when the frame length changes between 33 ms (loading, 30 Hz
-// calls) and the real frame delta (active). Offsets found in the
-// *CameraOneFrame disassemblies (0x770FC0 / 0x771440 / 0x7714E0).
+// Scripted camera animations (rotate, pitch, zoom) are frame-counted: commands
+// compute numFrames from TheW3DFrameLengthInMsec and advance curFrame++ per
+// W3DView::updateCameraMovements call. Offsets found in the *CameraOneFrame
+// disassemblies (0x770FC0 / 0x771440 / 0x7714E0).
+char* cameraAnimationView()
+{
+	void* display = readGlobal(cfg::kTheDisplay);
+	if (!display || !isReadable((char*)display + 0x1C, 4))
+		return nullptr;
+	void* view = *(void**)((char*)display + 0x18); // Display::m_viewList
+	if (!view || !isReadable(view, 0x138))
+		return nullptr;
+	return (char*)view;
+}
+
+double clampCameraRescale(double scale)
+{
+	if (scale < 0.05) scale = 0.05;
+	if (scale > 100.0) scale = 100.0;
+	return scale;
+}
+
+// Convert every in-progress camera command from 33 ms frame units to the
+// current frame rate (or back).
 void rescaleViewCameraAnimations(double scale)
 {
 	if (!(scale > 0.0) || scale == 1.0)
 		return;
-	void* display = readGlobal(cfg::kTheDisplay);
-	if (!display || !isReadable((char*)display + 0x1C, 4))
+	scale = clampCameraRescale(scale);
+	char* v = cameraAnimationView();
+	if (!v)
 		return;
-	void* view = *(void**)((char*)display + 0x18); // Display::m_viewList
-	if (!view || !isReadable(view, 0x138))
-		return;
-	char* v = (char*)view;
 
 	// m_zcInfo (zoom): curFrame +0x118, numFrames +0x114, active +0x134
 	if (v[0x134])
@@ -2145,6 +2247,82 @@ void rescaleViewCameraAnimations(double scale)
 		*(int*)(v + 0xBC) = (int)(*(int*)(v + 0xBC) * scale);
 		*(int*)(v + 0xB8) = (int)(*(int*)(v + 0xB8) * scale);
 		*(int*)(v + 0xC8) = (int)(*(int*)(v + 0xC8) * scale);
+	}
+}
+
+// Remember the 33 ms-unit camera commands running when active mode starts.
+void captureCameraAnimations()
+{
+	memset(g_camSnap, 0, sizeof(g_camSnap));
+	g_camRescalePending = false;
+	char* v = cameraAnimationView();
+	if (!v)
+		return;
+	if (v[0x134])
+	{
+		g_camSnap[0].valid = true;
+		g_camSnap[0].curFrame = *(int*)(v + 0x118);
+		g_camSnap[0].numFrames = *(int*)(v + 0x114);
+		g_camRescalePending = true;
+	}
+	if (v[0x110])
+	{
+		g_camSnap[1].valid = true;
+		g_camSnap[1].curFrame = *(int*)(v + 0xF0);
+		g_camSnap[1].numFrames = *(int*)(v + 0xEC);
+		g_camRescalePending = true;
+	}
+	if (v[0xE8])
+	{
+		g_camSnap[2].valid = true;
+		g_camSnap[2].curFrame = *(int*)(v + 0xBC);
+		g_camSnap[2].numFrames = *(int*)(v + 0xB8);
+		g_camSnap[2].holdFrames = *(int*)(v + 0xC8);
+		g_camRescalePending = true;
+	}
+}
+
+// Correct the captured commands once the real frame interval is known: they
+// were first rescaled at activation with the nominal TargetFps factor. Only
+// commands still showing that rescaled numFrames are touched (finished or
+// replaced by commands started while active are skipped).
+void applyCapturedCameraAnimationRescale(double scale)
+{
+	if (!(scale > 0.0))
+		return;
+	scale = clampCameraRescale(scale);
+	if (fabs(scale - g_camSnapScale) <= 0.02 * g_camSnapScale)
+		return; // activation factor was already close enough
+	char* v = cameraAnimationView();
+	if (!v)
+		return;
+	static const int kCurOff[3] = {0x118, 0xF0, 0xBC};
+	static const int kNumOff[3] = {0x114, 0xEC, 0xB8};
+	static const int kActiveOff[3] = {0x134, 0x110, 0xE8};
+	for (int i = 0; i < 3; i++)
+	{
+		const CamAnimSnap& s = g_camSnap[i];
+		if (!s.valid || !v[kActiveOff[i]])
+			continue;
+		const int curNow = *(int*)(v + kCurOff[i]);
+		const int numNow = *(int*)(v + kNumOff[i]);
+		const int curStart = (int)((double)s.curFrame * g_camSnapScale);
+		const int expectedNum = (int)((double)s.numFrames * g_camSnapScale);
+		const int elapsed = curNow - curStart;
+		if (numNow != expectedNum || elapsed < 0 || elapsed > 4)
+			continue;
+		const int scaledCur = (int)((double)s.curFrame * scale + 0.5) + elapsed;
+		int scaledNum = (int)((double)s.numFrames * scale + 0.5);
+		if (scaledNum <= scaledCur)
+			scaledNum = scaledCur + 1;
+		*(int*)(v + kCurOff[i]) = scaledCur;
+		*(int*)(v + kNumOff[i]) = scaledNum;
+		if (i == 2)
+		{
+			int hold = (int)((double)s.holdFrames * scale + 0.5);
+			if (hold < 0) hold = 0;
+			*(int*)(v + 0xC8) = hold;
+		}
 	}
 }
 
@@ -2210,6 +2388,8 @@ uintptr_t g_genCheckEnd = 0;
 uint32_t g_genExpectedBase = 0;
 uint32_t g_genExpectedEnd = 0;
 unsigned char* g_genCheckObj = nullptr;
+uintptr_t g_genModuleBase = 0;
+size_t g_genModuleSize = 0;
 bool g_genModuleFound = false;
 bool g_genObjectFound = false;
 int g_genPollAttempts = 0;
@@ -2314,31 +2494,34 @@ bool findGenCheckObject(uintptr_t modBase, size_t modSize)
 
 void syncGenToolIntegrity()
 {
-	if (!g_genModuleFound)
+	if (!g_genModuleFound || !g_genObjectFound)
 	{
-		if (g_genPollAttempts >= 600)
+		// d3d8.dll loads at process start; poll briefly in case our first
+		// GameEngine::update runs before GenTool's check object is ready.
+		if (g_genPollAttempts >= 20)
 			return;
-		const DWORD now = GetTickCount();
-		if (g_genPollAttempts > 0 && (DWORD)(now - g_lastGenPoll) < 100)
+		const DWORD pollNow = GetTickCount();
+		if (g_genPollAttempts > 0 && (DWORD)(pollNow - g_lastGenPoll) < 100)
 			return;
-		g_lastGenPoll = now;
+		g_lastGenPoll = pollNow;
 		g_genPollAttempts++;
-		uintptr_t mb = 0;
-		size_t ms = 0;
-		if (!findGenToolModule(mb, ms))
-			return;
-		g_genModuleFound = true;
-		if (!findGenCheckObject(mb, ms))
+		if (!g_genModuleFound)
 		{
-			logLine("GenTool d3d8.dll @ 0x%08x detected, code integrity check not found; sync skipped", mb);
+			if (!findGenToolModule(g_genModuleBase, g_genModuleSize))
+				return;
+			g_genModuleFound = true;
+		}
+		if (!findGenCheckObject(g_genModuleBase, g_genModuleSize))
+		{
+			if (g_genPollAttempts >= 20)
+				logLine("GenTool d3d8.dll @ 0x%08x detected, code integrity check not found; sync skipped",
+					g_genModuleBase);
 			return;
 		}
 		g_genObjectFound = true;
 		logLine("GenTool d3d8.dll @ 0x%08x: code integrity snapshot sync active (%d hook sites)",
-			mb, g_hookTargetCount);
+			g_genModuleBase, g_hookTargetCount);
 	}
-	if (!g_genObjectFound)
-		return;
 	const DWORD now = GetTickCount();
 	if ((DWORD)(now - g_lastGenSync) < 10)
 		return;
@@ -2398,10 +2581,14 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 					g_vanillaUseFpsLimit = gd[cfg::kUseFpsLimitOffset];
 					g_useFpsLimitSaved = true;
 				}
+				captureCameraAnimations();
+				g_camSnapScale = clampCameraRescale(33.0 / activeFrameMs);
 				rescaleViewCameraAnimations(33.0 / activeFrameMs);
 				saveScrollValues(gd);
 				saveCameraValues(gd);
-				g_measuredRate = (double)g_opt.targetFps;
+				g_measuredRate = 0.0; // seeded from the first real frame intervals
+				g_activeIntervalCount = 0;
+				g_activeIntervalSumMs = 0.0;
 				g_rateCount = 0;
 				g_rateWindowStart = GetTickCount();
 			}
@@ -2413,7 +2600,14 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 				gd[cfg::kUseFpsLimitOffset] = g_vanillaUseFpsLimit;
 				g_useFpsLimitSaved = false;
 			}
-			rescaleViewCameraAnimations(activeFrameMs / 33.0);
+			// Use the measured update interval (falls back to TargetFps only if
+			// active mode ended before a real frame interval was sampled).
+			const double actualFrameMs = g_measuredRate > 1.0 ? 1000.0 / g_measuredRate : activeFrameMs;
+			rescaleViewCameraAnimations(actualFrameMs / 33.0);
+			g_camRescalePending = false;
+			g_lastFrameLenMs = cfg::kVanillaFrameLengthMs;
+			*(int*)(g_base + cfg::kFrameLengthInMsec) = cfg::kVanillaFrameLengthMs;
+			g_frameLenResidual = 0.0;
 			restoreScrollValues(gd);
 			restoreLevelGainZRise(gd);
 			restoreCameraHeight(gd);
@@ -2434,6 +2628,8 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 		g_recoilScaledCount = 0;
 		g_shakePrevValid = false;
 		memset(g_turretCache, 0, sizeof(g_turretCache));
+		g_turretCount = 0;
+		g_turretGen = 1;
 		physCacheReset();
 		buildCacheReset();
 		particleInterpReset();
@@ -2513,6 +2709,29 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 		}
 		g_lastUpdateMs = nowMs;
 
+		// After activation, seed the measured update rate and rescale the
+		// camera commands captured at activation once two real frame intervals
+		// are known (actual rate can be well below TargetFps under load or
+		// with another limiter).
+		if (!firstClockFrame && g_activeIntervalCount < 2)
+		{
+			g_activeIntervalSumMs += dtMs;
+			g_activeIntervalCount++;
+			if (g_activeIntervalCount == 2)
+			{
+				const double avgFrameMs = g_activeIntervalSumMs / 2.0;
+				if (avgFrameMs > 0.05)
+				{
+					g_measuredRate = 1000.0 / avgFrameMs;
+					if (g_camRescalePending)
+					{
+						applyCapturedCameraAnimationRescale(33.0 / avgFrameMs);
+						g_camRescalePending = false;
+					}
+				}
+			}
+		}
+
 		// One client+logic tick per 1/gameSpeed step, even though rendering
 		// runs much faster. "No FPS limit" (>= TargetFps) ticks every update.
 		if (unlimited)
@@ -2536,11 +2755,19 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 
 		// Feed the real frame delta: waypoint camera paths add
 		// TheW3DFrameLengthInMsec per call and camera commands started while
-		// active compute numFrames = ms / frameLength.
-		double lenMs = dtMs;
-		if (lenMs < 1.0) lenMs = 1.0;
-		if (lenMs > cfg::kVanillaFrameLengthMs) lenMs = cfg::kVanillaFrameLengthMs;
-		g_lastFrameLenMs = (int)lenMs;
+		// active compute numFrames = ms / frameLength. Carry the fractional
+		// millisecond so the average stays real-time (truncating every frame
+		// would run 4-14% slow depending on FPS).
+		double lenMs = dtMs + g_frameLenResidual;
+		if (lenMs > (double)cfg::kVanillaFrameLengthMs)
+			lenMs = (double)cfg::kVanillaFrameLengthMs;
+		int lenInt = (int)lenMs;
+		if (lenInt < 1)
+			lenInt = 1;
+		g_frameLenResidual = lenMs - (double)lenInt;
+		if (g_frameLenResidual < 0.0)
+			g_frameLenResidual = 0.0;
+		g_lastFrameLenMs = lenInt;
 		*(int*)(g_base + cfg::kFrameLengthInMsec) = g_lastFrameLenMs;
 
 		// GlobalData may not exist yet on the very first active frame; save the
@@ -2588,13 +2815,19 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 		g_nextFrameMs += 1000.0 / (double)g_opt.targetFps;
 		if (g_nextFrameMs < tMs)
 			g_nextFrameMs = tMs; // behind schedule: don't build up debt
+		// Sleep most of the wait (the game calls timeBeginPeriod(1)) and spin
+		// only the last ~1.5 ms so idle/menu frames do not burn a full core.
 		while (true)
 		{
 			LARGE_INTEGER w;
 			QueryPerformanceCounter(&w);
-			if (qpcToMs(w) >= g_nextFrameMs)
+			const double wMs = qpcToMs(w);
+			if (wMs >= g_nextFrameMs)
 				break;
-			::Sleep(0);
+			if (g_nextFrameMs - wMs > 1.5)
+				::Sleep(1);
+			else
+				::YieldProcessor();
 		}
 	}
 }
@@ -2638,11 +2871,15 @@ bool genToolDllInGameDir()
 
 bool genToolPresentForWindow()
 {
-	if (genToolDllInGameDir())
-		return true;
-	uintptr_t mb = 0;
-	size_t ms = 0;
-	return findGenToolModule(mb, ms);
+	// Cache the result: neither the file nor a loaded module appears later.
+	static int cached = -1;
+	if (cached < 0)
+	{
+		uintptr_t mb = 0;
+		size_t ms = 0;
+		cached = (genToolDllInGameDir() || findGenToolModule(mb, ms)) ? 1 : 0;
+	}
+	return cached != 0;
 }
 
 struct FindGameWindowData
@@ -2819,8 +3056,11 @@ namespace {
 
 // Installs one hook located by binary signature. Essential hooks disable
 // active mode if they fail; optional ones only log.
-bool installSigHook(const char* name, const char* sig, LPVOID detour, LPVOID* orig, bool essential)
+bool installSigHook(const char* name, const char* sig, LPVOID detour, LPVOID* orig, bool essential,
+	bool enableNow = true, LPVOID* targetOut = nullptr)
 {
+	if (targetOut)
+		*targetOut = nullptr;
 	uintptr_t target = scanPattern(g_base, g_imageSize, sig);
 	if (!target)
 	{
@@ -2829,8 +3069,10 @@ bool installSigHook(const char* name, const char* sig, LPVOID detour, LPVOID* or
 			g_hooksFailed = true;
 		return false;
 	}
+	if (targetOut)
+		*targetOut = (LPVOID)target;
 	MH_STATUS st = MH_CreateHook((LPVOID)target, detour, orig);
-	if (st == MH_OK)
+	if (st == MH_OK && enableNow)
 		st = MH_EnableHook((LPVOID)target);
 	if (st != MH_OK)
 	{
@@ -2839,7 +3081,8 @@ bool installSigHook(const char* name, const char* sig, LPVOID detour, LPVOID* or
 			g_hooksFailed = true;
 		return false;
 	}
-	logLine("hook %s @ 0x%08x", name, target);
+	if (enableNow)
+		logLine("hook %s @ 0x%08x", name, target);
 	if (g_hookTargetCount < kMaxHookTargets)
 		g_hookTargets[g_hookTargetCount++] = target;
 	return true;
@@ -2897,8 +3140,12 @@ bool installHooks()
 
 	// Essential hooks are installed by signature at DLL load time, before
 	// other mods (e.g. GenTool via d3d8.dll) initialize and touch game code.
+	// The engine update hook is created first but enabled last, so the game
+	// main loop cannot enter active mode while other hooks are still missing.
+	LPVOID engineUpdateTarget = nullptr;
 	if (!installSigHook("GameEngine::update", kEngineUpdateSig,
-			(LPVOID)&HookEngineUpdate, (LPVOID*)&g_origEngineUpdate, true))
+			(LPVOID)&HookEngineUpdate, (LPVOID*)&g_origEngineUpdate, true,
+			false, &engineUpdateTarget))
 	{
 		logLine("hook: essential anchor not found (different exe version?)");
 		return false;
@@ -2951,6 +3198,17 @@ bool installHooks()
 		(LPVOID)&HookDrawTextEntryText, (LPVOID*)&g_origDrawTextEntryText, false);
 	installSigHook("W3DView::update", kViewUpdateSig,
 		(LPVOID)&HookViewUpdate, (LPVOID*)&g_origViewUpdate, false);
+
+	{
+		const MH_STATUS st = MH_EnableHook(engineUpdateTarget);
+		if (st != MH_OK)
+		{
+			logHookFailure("GameEngine::update", engineUpdateTarget, st);
+			g_hooksFailed = true;
+		}
+		else
+			logLine("hook GameEngine::update @ 0x%08x", (uintptr_t)engineUpdateTarget);
+	}
 
 	if (g_hooksFailed)
 		logLine("required hooks failed; high-FPS mode disabled (vanilla behavior kept)");
