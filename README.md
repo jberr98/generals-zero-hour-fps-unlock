@@ -2,7 +2,7 @@
 
 **Languages:** **English** | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
 
-> **Release 1.0.** This project was developed with AI assistance.
+> **Release 1.0.1.** This project was developed with AI assistance.
 > It is provided "as is", without warranty of any kind, and you use it at your
 > own risk. Back up your save files before testing. See [DISCLAIMER.md](DISCLAIMER.md).
 
@@ -47,53 +47,29 @@ and mods stay untouched.
 - **Core + connectors layout**: one core DLL (`fps-unlock.dll`) and thin proxy
   connectors (`dinput8.dll`, `winmm.dll`) so you can pick a DLL name that does
   not conflict with other mods in your game folder.
-- **GenTool-style camera zoom-out** (`MaxCameraHeight`, default 450 vs vanilla
-  310) plus whole-terrain drawing, applied at runtime in memory (no game data
-  files changed). Works in single-player, skirmish and replays; multiplayer is
-  left vanilla.
+- **Camera zoom-out** (`MaxCameraHeight`, default 450 vs vanilla 310) plus
+  whole-terrain drawing, applied at runtime in memory (no game data files
+  changed). Works in single-player, skirmish and replays; multiplayer is left
+  vanilla.
 - **Borderless fullscreen and cursor lock for `-win`**: positions the windowed
-  game as a borderless fullscreen window (GenTool's FULL preset equivalent) and
-  keeps the mouse inside the game window while it is focused. The borderless
-  restyle is skipped automatically when GenTool's `d3d8.dll` is present, since
-  GenTool still provides its window presets in reduced mode.
-- **Coexists safely with GenTool 8.9**: the core syncs GenTool's code-integrity
-  snapshot so GenTool's periodic check, overlay/menu and FPS counter keep
-  working with the FPS unlock enabled. GenTool full functionality is not
-  required or reproduced; on the 2025 build GenTool itself runs in reduced mode.
+  game as a borderless fullscreen window and keeps the mouse inside the game
+  window while it is focused.
 
-## GenTool coexistence
+## Tested mods
 
-**GenTool 8.9 is not required**, but it can stay installed: its `d3d8.dll`
-proxy in the game folder is detected and the mod coexists with it. GenTool
-periodically verifies the `Game.dat` code image against an encoded snapshot
-and blacks out the game if it sees modified code; `fps-unlock.dll` locates that
-check and keeps the snapshot in sync with its own hook sites, so GenTool's
-checker, overlay/menu (`Insert`) and this mod coexist. GenTool's own 2025 build
-runs in reduced feature mode; full GenTool feature support is not a goal.
-
-When GenTool `d3d8.dll` is present, the borderless window restyle is skipped
-automatically so it does not fight GenTool's window position presets (which
-GenTool still provides in reduced mode); camera zoom-out and cursor lock stay
-active. Verified with and without GenTool in `-win`: menu/shell and skirmish
-stayed visible across GenTool check passes (no blackouts), logic stayed at
-30.0 ticks/s, and the camera height override worked in both cases.
-
-If the game seems stuck at ~30 FPS with GenTool, make sure the windowed game
-is in the foreground (GenTool caps a background window to ~30 FPS) and/or
-raise or disable GenTool's own FPS Limit in its `Insert` menu (it is a cap,
-not a speed-up). Other GenTool versions are not tested; the integrity-snapshot
-sync is located by scanning, and the log warns if it is not found.
-
-## Mods (ShockWave and others)
-
-- Tested with **ShockWave** (skirmish/combat): experience was rated **10/10**,
+- **ShockWave:** tested in skirmish/combat; experience was rated **10/10**,
   even with some elements at 30 Hz. If you notice a notable minor issue that is
   not documented, please report it; most are minor details.
-- **ShockWave and other mods:** patches and pull requests for mod compatibility
-  are welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)). Support is not
-  guaranteed: mods can introduce new variables, assets, scripts and engine
-  assumptions. Development and testing focus on **vanilla Zero Hour**; test
-  with your own mod set.
+- **GenTool 8.9:** tested in coexistence mode only (not full GenTool support).
+  Its `d3d8.dll` can stay in the game folder: the core keeps its periodic
+  integrity check working, and the borderless restyle is skipped while GenTool
+  handles window placement. If FPS seems stuck near 30, keep the windowed game
+  in the foreground and raise or disable GenTool's own FPS Limit in its
+  `Insert` menu. Other GenTool versions are untested.
+- **Other mods:** patches and pull requests for mod compatibility are welcome
+  (see [CONTRIBUTING.md](CONTRIBUTING.md)). Support is not guaranteed: mods can
+  introduce new variables, assets, scripts and engine assumptions. Development
+  and testing focus on **vanilla Zero Hour**; test with your own mod set.
 
 ## Installation
 
@@ -142,7 +118,7 @@ ticks/s**; when the skirmish Game Speed slider is set to another value
 animations/effects scale with it like vanilla. In the shell map at 4K the
 frame rate can dip somewhat depending on scene/particle load. If the log
 prints `note: update rate ... is below TargetFps=60; another limiter is
-active`, check for another FPS limiter (GenTool, vsync, driver cap).
+active`, check for another FPS limiter (vsync, driver cap or another overlay).
 
 ## Configuration (`fps-unlock.ini`)
 
@@ -194,19 +170,15 @@ and forward the system DLL calls to `System32`.
   restyle and cursor lock only apply/are client-only; the camera limit is saved
   and restored when a network/multiplayer state is active).
 - **Camera zoom-out:** only the maximum camera height and terrain draw range
-  are overridden (GenTool-style Camera Height); GenTool's camera pitch,
-  rotation speed, adjustable scroll speed, replay controls/observer and
-  screenshots are not included. Very high `MaxCameraHeight` values with
+  are overridden; other camera options and replay/observer/screenshot features
+  are not included. Very high `MaxCameraHeight` values with
   `DrawEntireTerrain=1` can lower FPS on large maps; `0` disables the override
   and `310` matches vanilla zoom range. Borderless play assumes the game
   resolution matches the desktop resolution (otherwise the image is scaled).
-- GenTool 8.9 coexistence only (not full GenTool support); other GenTool
-  versions are untested (if the integrity-snapshot sync cannot be located, the
-  log warns once). GenTool's window presets are left in charge when its
-  `d3d8.dll` is present.
-- **Mod compatibility:** tested with ShockWave (experience rated 10/10), but
-  support for ShockWave and other mods is **not guaranteed**; mods can add new
-  variables and assets. Focus is vanilla Zero Hour.
+- **Mod compatibility:** tested with ShockWave (experience rated 10/10) and
+  GenTool 8.9 (coexistence mode only); support for them and other mods is
+  **not guaranteed**; mods can add new variables and assets. Focus is vanilla
+  Zero Hour.
 
 ## What still runs at 30 Hz (sanity checklist)
 
@@ -257,10 +229,10 @@ their exports plus safe degradation of the core outside `Game.dat`.
 Package the release ZIP (core, both connectors, example INI and docs):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v1.0
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v1.0.1
 ```
 
-Output: `bin\zh-60fps-v1.0.zip`.
+Output: `bin\zh-60fps-v1.0.1.zip`.
 
 ## How it works
 
@@ -297,9 +269,9 @@ Output: `bin\zh-60fps-v1.0.zip`.
   `-win`: it restyles it as a borderless popup sized to the monitor (skipped if
   GenTool `d3d8.dll` is present) and clips the cursor to the client area while
   the game is foreground.
-- When GenTool's `d3d8.dll` is loaded, the core finds GenTool's incremental
-  `Game.dat` code-integrity check and keeps its snapshot bytes in sync with the
-  patched hook sites, so GenTool's periodic verification passes.
+- When GenTool's `d3d8.dll` is loaded, the core keeps GenTool's code-integrity
+  snapshot in sync with the patched hook sites so its periodic verification
+  passes.
 
 Detailed offsets, signatures, traps and a porting recipe are in
 [`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md).

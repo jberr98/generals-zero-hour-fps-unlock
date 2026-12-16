@@ -28,9 +28,9 @@ of the game to use this mod.
 
 Multiplayer, online services and anti-cheat are out of scope. The mod disables
 itself in networked matches. Combining this mod with other mods or DLL proxies
-is not guaranteed and may cause crashes, black screens or visual bugs.
-GenTool's `d3d8.dll` is supported only in coexistence mode (not its full
-feature set).
+is not guaranteed and may cause crashes, black screens or visual bugs. Tested
+mods (ShockWave and GenTool 8.9 in coexistence mode) are not guaranteed to work
+in every setup.
 
 ## Third-party components
 

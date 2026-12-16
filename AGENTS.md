@@ -5,7 +5,7 @@
 - **Name:** ZH 60 FPS+ (animation/transform decoupling)
 - **Slug / folder:** `zh-60fps`
 - **Goal:** Core DLL (`fps-unlock.dll`) + thin connector DLLs for C&C Generals: Zero Hour that decouple rendering and animations from the fixed 30 Hz logic tick, allowing 240 FPS without speeding up the simulation or breaking mods.
-- **Status:** full release published (`v1.0`, no beta label). GenTool-lite features done (camera zoom-out, borderless fullscreen for `-win`, cursor lock) and GenTool 8.9 coexistence kept (not full GenTool support). Defaults: TargetFps=60, MaxCameraHeight=450 (vanilla camera max 310). ShockWave Chemical Suit/aura ring decal bug fixed in core interpolation cache (`src/interp.cpp`). Hot-path overhead reduced (removed per-drawable/per-call VirtualQuery in interp/HookAdjustTransform/readGlobal/frame paths; build cache only for objects under construction). Focus is vanilla Zero Hour; mods (e.g. ShockWave) are tested opportunistically but not guaranteed/supported in depth.
+- **Status:** full release published (`v1.0.1`, no beta label; previous `v1.0`). Camera zoom-out, borderless fullscreen for `-win` and cursor lock; GenTool 8.9 is listed with ShockWave only as a tested mod (coexistence, not full GenTool support). Defaults: TargetFps=60, MaxCameraHeight=450 (vanilla camera max 310). ShockWave Chemical Suit/aura ring decal bug fixed in core interpolation cache (`src/interp.cpp`). Focus is vanilla Zero Hour; mods are tested opportunistically but not guaranteed/supported in depth.
 - **Created:** 2026-12-14
 
 ## Stack
@@ -67,7 +67,7 @@ zh-60fps/
 | Build | `powershell -File scripts/build.ps1` |
 | Install | `powershell -File scripts/install.ps1 -Yes -GameDir "<game folder>" -Connector dinput8` (or `winmm`) |
 | Test host | `powershell -File scripts/test.ps1` |
-| Package release ZIP | `powershell -File scripts/package.ps1 -Version v1.0` |
+| Package release ZIP | `powershell -File scripts/package.ps1 -Version v1.0.1` |
 | Play test | launch `Game.dat` (or Steam) and open `fps-unlock.log` |
 
 ## Conventions
@@ -211,6 +211,8 @@ zh-60fps/
   - Tests: v0.1.6 build + GenTool 8.9, `-win`: 96 s screenshot series visible through multiple scan passes (only normal map-load dark frame), 240 updates/s / 30.0 ticks/s menu, 135-156 updates/s + 30 ticks/s 4K shell; 2+ min live session with GenTool menu opened, screen visible (mean ~94-103), 127-157 FPS; without GenTool (d3d8.dll off) 240 updates/s / 30 ticks/s, no sync log line. Temp debug code removed; release notes/readmes/INSTALL/docs updated; v0.1.6-beta packaged/published.
 
 - 2026-12-16 (seventeenth round): quick-review fixes pushed to main (no release bump). Timing: `TheW3DFrameLengthInMsec` carries fractional ms (`g_frameLenResidual`) instead of truncating every frame; frame length restored to 33 ms on deactivation even in network/multiplayer state; activation camera-animation rescale (captured in-progress commands) corrected two active frames later using the measured frame interval instead of nominal `TargetFps`, and deactivation inverse uses `g_measuredRate`; `g_measuredRate` is seeded from the first two real active frame intervals instead of `TargetFps`. Performance/robustness: particle hash resized to 16384 slots capped at 75% load (live array 12288) avoiding full-table scans; phys cache 4096 slots keyed by DrawableID + count/rebuild at 75%; turret cache generation freshness (`seenGen`) + rebuild dropping dead AIs; GenTool window polling cached (no Toolhelp snapshot 20x/s) and integrity sync polls module/check object up to 20x100 ms with object retry; `GameEngine::update` hook now created first and enabled last; connectors load core on worker thread (no `LoadLibrary` in `DllMain`) and winmm forwarders resolve lazily on first call (`winmm_resolve_all` export for tests); pacing sleeps `Sleep(1)` and spins only last ~1.5 ms; path buffers use `snprintf`; dead vars/constants and 38 unreferenced one-off Python analysis scripts removed, two Spanish strings in kept scripts translated; installer requires `-GameDir` and avoids overwriting existing `.bak`; tests/host checks 192/192 winmm names, new tests/unit.cpp covers scanPattern + blendMatrix; docs rating updated to 10/10. `scripts/build.ps1` + `scripts/test.ps1` pass; not yet play-tested in game.
+
+- 2026-12-16 (eighteenth round): GenTool de-emphasized in public docs (grouped with ShockWave under "Tested mods", removed dedicated GenTool section/feature bullet; INSTALL/DISCLAIMER/CONTRIBUTING/INI comments updated); version bumped to `v1.0.1`; build/test/package passed; new `fps-unlock.dll` + connectors copied to game folder (user's `fps-unlock.ini` untouched); `v1.0.1` release ZIP published.
 
 ## Out of scope
 

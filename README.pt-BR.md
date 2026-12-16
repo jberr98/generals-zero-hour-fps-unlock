@@ -2,7 +2,7 @@
 
 **Idiomas:** [English](README.md) (principal) | [Español](README.es.md) | **Português (Brasil)**
 
-> **Versão 1.0.** Este projeto foi desenvolvido com auxílio de
+> **Versão 1.0.1.** Este projeto foi desenvolvido com auxílio de
 > inteligência artificial. É fornecido "como está", sem garantia de qualquer
 > tipo, e você o utiliza por sua conta e risco. Faça backup dos seus saves
 > antes de testar. Veja [DISCLAIMER.md](DISCLAIMER.md).
@@ -49,55 +49,28 @@ mapas e mods intactos.
 - **Núcleo + conectores**: um DLL núcleo (`fps-unlock.dll`) e conectores finos
   (`dinput8.dll`, `winmm.dll`) para escolher um nome de DLL que não conflite
   com outros mods na pasta do jogo.
-- **Zoom-out de câmera estilo GenTool** (`MaxCameraHeight`, padrão 450 contra
-  310 do vanilla) com desenho de todo o terreno, aplicado em memória em tempo
-  de execução (sem alterar arquivos de dados do jogo). Funciona em um jogador,
-  escaramuça e replays; o multijogador fica vanilla.
+- **Zoom-out de câmera** (`MaxCameraHeight`, padrão 450 contra 310 do vanilla)
+  com desenho de todo o terreno, aplicado em memória em tempo de execução (sem
+  alterar arquivos de dados do jogo). Funciona em um jogador, escaramuça e
+  replays; o multijogador fica vanilla.
 - **Tela cheia sem bordas e bloqueio de cursor para `-win`**: posiciona a
-  janela do jogo como janela sem bordas em tela cheia (equivalente ao preset
-  FULL do GenTool) e mantém o mouse dentro da janela enquanto ela tem foco. O
-  restyle sem bordas é pulado automaticamente quando o `d3d8.dll` do GenTool
-  está presente, pois o GenTool ainda oferece seus presets de janela no modo
-  reduzido.
-- **Coexistência segura com o GenTool 8.9**: o núcleo sincroniza o snapshot de
-  integridade de código do GenTool para que sua verificação periódica, seu
-  overlay/menu e seu contador de FPS continuem funcionando com o desbloqueio
-  ativo. Não é necessário nem é reproduzida a funcionalidade completa do
-  GenTool; no build de 2025 o GenTool já roda em modo reduzido.
+  janela do jogo como janela sem bordas em tela cheia e mantém o mouse dentro
+  da janela enquanto ela tem foco.
 
-## Coexistência com GenTool
+## Mods testados
 
-**O GenTool 8.9 não é necessário**, mas pode continuar instalado: seu proxy
-`d3d8.dll` na pasta do jogo é detectado e o mod coexiste com ele. O GenTool
-verifica periodicamente a imagem de código do `Game.dat` contra um snapshot
-codificado e deixa a tela preta se detectar código modificado; o
-`fps-unlock.dll` localiza essa verificação e mantém o snapshot sincronizado com
-os seus próprios hooks, para que o verificador, o overlay/menu (`Insert`) do
-GenTool e este mod coexistam. O build de 2025 do GenTool roda em modo reduzido;
-não é objetivo oferecer suporte completo às funções do GenTool.
-
-Quando o `d3d8.dll` do GenTool está presente, o restyle da janela sem bordas é
-pulado automaticamente para não brigar com os presets de posição de janela do
-GenTool (que o GenTool ainda oferece em modo reduzido); o zoom-out e o bloqueio
-de cursor continuam ativos. Verificado com e sem GenTool em `-win`: menu/shell
-e escaramuça permaneceram visíveis durante vários ciclos de verificação do
-GenTool (sem telas pretas), a lógica ficou em 30.0 ticks/s e
-o override de altura de câmera funcionou nos dois casos.
-
-Se o jogo parecer travado em ~30 FPS com o GenTool, verifique se a janela do
-jogo (em modo janela) está em primeiro plano (o GenTool limita uma janela em
-segundo plano a ~30 FPS) e/ou aumente ou desative o FPS Limit do próprio
-GenTool no seu menu (`Insert`) (é um limite, não um acelerador). Outras
-versões do GenTool não foram testadas; a sincronização do snapshot é localizada
-por varredura e o log avisa se não for encontrada.
-
-## Mods (ShockWave e outros)
-
-- Testado com o **ShockWave** (escaramuça/combate): experiência avaliada em
+- **ShockWave:** testado em escaramuça/combate; experiência avaliada em
   **10/10**, mesmo com alguns elementos a 30 Hz. Se notar algum problema menor
   notável que não esteja documentado, avise; a maioria são detalhes menores.
-- **ShockWave e outros mods:** patches e pull requests para compatibilidade com
-  mods são bem-vindos (veja [CONTRIBUTING.md](CONTRIBUTING.md)). O suporte não é
+- **GenTool 8.9:** testado apenas em modo de coexistência (não é suporte
+  completo ao GenTool). Seu `d3d8.dll` pode continuar na pasta do jogo: o
+  núcleo mantém sua verificação periódica de integridade funcionando, e o
+  restyle sem bordas é pulado enquanto o GenTool cuida do posicionamento da
+  janela. Se o FPS parecer travado perto de 30, mantenha a janela do jogo em
+  primeiro plano e aumente ou desative o FPS Limit do próprio GenTool no menu
+  `Insert`. Outras versões do GenTool não foram testadas.
+- **Outros mods:** patches e pull requests para compatibilidade com mods são
+  bem-vindos (veja [CONTRIBUTING.md](CONTRIBUTING.md)). O suporte não é
   garantido: mods podem introduzir novas variáveis, assets, scripts e
   suposições do motor. O desenvolvimento e os testes são focados no **Zero Hour
   vanilla**; teste com o seu próprio conjunto de mods.
@@ -177,20 +150,16 @@ carregam e encaminham as chamadas para `System32`.
   câmera só é aplicado em um jogador/escaramuça/replay; o restyle sem bordas e o
   bloqueio de cursor são apenas do cliente).
 - **Zoom-out de câmera:** só a altura máxima de câmera e o alcance de desenho
-  do terreno são sobrescritos (Camera Height estilo GenTool); não inclui
-  pitch/rotação de câmera, velocidade de scroll ajustável, controles/observador
-  de replays nem capturas de tela do GenTool. Valores muito altos de
+  do terreno são sobrescritos; outras opções de câmera e recursos de
+  replay/observador/capturas de tela não estão incluídos. Valores muito altos de
   `MaxCameraHeight` com `DrawEntireTerrain=1` podem reduzir os FPS em mapas
   grandes; `0` desativa o override e `310` equivale ao zoom vanilla. A tela
   cheia sem bordas presume que a resolução do jogo coincide com a do desktop
   (caso contrário, a imagem é escalada).
-- Apenas coexistência com o GenTool 8.9 (não suporte completo ao GenTool);
-  outras versões do GenTool não foram testadas (se a sincronização do snapshot
-  de integridade não for encontrada, o log avisa uma vez). Os presets de janela
-  do GenTool ficam a cargo do GenTool quando seu `d3d8.dll` está presente.
 - **Compatibilidade com mods:** testado com ShockWave (experiência avaliada em
-  10/10), mas o suporte ao ShockWave e a outros mods **não é garantido**; mods
-  podem adicionar novas variáveis e assets. O foco é o Zero Hour vanilla.
+  10/10) e GenTool 8.9 (apenas modo de coexistência); o suporte a eles e a
+  outros mods **não é garantido**; mods podem adicionar novas variáveis e
+  assets. O foco é o Zero Hour vanilla.
 - O vento nas árvores é suave, mas a queda, o afundamento e o empurrão lateral
   das árvores mantêm o passo vanilla de 30 Hz e podem parecer aos saltos em FPS
   altos.
@@ -279,10 +248,9 @@ verifica seus exports e a degradação segura do núcleo fora do `Game.dat`.
   transforma-a em popup sem bordas do tamanho do monitor (pulada se o
   `d3d8.dll` do GenTool estiver presente) e prende o cursor à área cliente
   enquanto o jogo está em primeiro plano.
-- Quando o `d3d8.dll` do GenTool é carregado, o núcleo localiza a verificação
-  incremental de integridade do código do `Game.dat` e mantém os bytes do
-  snapshot sincronizados com os pontos de hook patchados, para que a
-  verificação periódica do GenTool passe.
+- Quando o `d3d8.dll` do GenTool é carregado, o núcleo mantém o snapshot de
+  integridade do código do `Game.dat` sincronizado com os pontos de hook
+  patchados, para que a verificação periódica do GenTool passe.
 
 Detalhes de offsets, assinaturas, armadilhas e receita de portabilidade em
 [`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md) (em inglês).

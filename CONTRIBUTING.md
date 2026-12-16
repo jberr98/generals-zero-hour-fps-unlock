@@ -21,8 +21,8 @@ and testing them.
 1. Fork the repository and create a branch for your change.
 2. Build with `powershell -ExecutionPolicy Bypass -File scripts/build.ps1`.
 3. Run `powershell -ExecutionPolicy Bypass -File scripts/test.ps1`.
-4. Test in-game with and without the affected mod (and with/without GenTool if
-   relevant) and keep `fps-unlock.log` output for the PR description.
+4. Test in-game with and without the affected mod (and with other tested mods
+   if relevant) and keep `fps-unlock.log` output for the PR description.
 5. Keep changes minimal and explain:
    - the mod name and version, map/unit/reproduction steps,
    - what the fix changes and why it cannot break vanilla or other mods,
@@ -32,7 +32,8 @@ and testing them.
 
 ## Current known limitations
 
-The remaining 1.0 limitations (a few minor 30 Hz animations, mod-specific visual
+The remaining limitations (a few minor 30 Hz animations, mod-specific visual
 quirks, single-threaded engine limits in ShockWave 4K, vanilla multiplayer, and
-GenTool coexistence only) are listed in the README and release notes. Targeted
-PRs that improve one of these without changing vanilla behavior are welcome.
+GenTool 8.9 coexistence only) are listed in the README and release notes.
+Targeted PRs that improve one of these without changing vanilla behavior are
+welcome.

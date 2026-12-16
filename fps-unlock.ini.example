@@ -25,8 +25,8 @@ AnimationClock=1
 UnlockDraw=1
 
 [camera]
-; GenTool-like zoom-out: raise the game's maximum camera height (vanilla is
-; 310; default 450). 0 disables the camera override. Applies in single-player/
+; Camera zoom-out: raise the game's maximum camera height (vanilla is 310;
+; default 450). 0 disables the camera override. Applies in single-player/
 ; skirmish/replays only; multiplayer is left vanilla.
 MaxCameraHeight=450
 
@@ -35,9 +35,8 @@ MaxCameraHeight=450
 DrawEntireTerrain=1
 
 [window]
-; 1 = when launched with -win, turn the game window into borderless fullscreen
-; (same idea as GenTool's FULL window preset). Ignored when GenTool's d3d8.dll
-; is present, because GenTool already handles window placement.
+; 1 = when launched with -win, turn the game window into borderless fullscreen.
+; Skipped when GenTool's d3d8.dll is present (GenTool handles window placement).
 Borderless=1
 
 ; 1 = keep the mouse cursor inside the game window while it is in the

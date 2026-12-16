@@ -18,20 +18,16 @@ ENGLISH (primary)
 Notes:
 - Only one connector is needed; both load the same fps-unlock.dll core.
 - Remove fps-unlock.dll and the connector DLL to uninstall.
-- GenTool 8.9 (d3d8.dll) is not required but can stay in the game folder: the
-  mod coexists with it (full GenTool feature support is not a goal). If FPS
-  looks stuck near 30 with GenTool, keep the windowed game in the foreground
-  (GenTool caps background windows) and raise or disable GenTool's own FPS
-  Limit in its Insert menu.
-- New in 1.0: GenTool-style camera zoom-out (INI [camera]
-  MaxCameraHeight=450, DrawEntireTerrain=1) and, when launched with -win,
-  borderless fullscreen (INI [window] Borderless=1) plus cursor lock
-  (CursorLock=1). Borderless is skipped automatically when GenTool d3d8.dll is
-  present (GenTool keeps its own window presets); zoom-out and cursor lock
-  remain active.
-- Tested with ShockWave (skirmish/combat; experience rated 10/10), but support
-  for ShockWave and other mods is NOT guaranteed: patches/PRs for mod fixes are
-  welcome (see CONTRIBUTING.md). Focus is vanilla Zero Hour.
+- Camera zoom-out (INI [camera] MaxCameraHeight=450, DrawEntireTerrain=1) and,
+  when launched with -win, borderless fullscreen (INI [window] Borderless=1)
+  plus cursor lock (CursorLock=1). Borderless is skipped automatically when
+  GenTool's d3d8.dll is present (GenTool handles window placement).
+- Tested mods: ShockWave (skirmish/combat; experience rated 10/10) and
+  GenTool 8.9 (coexistence mode only: its d3d8.dll can stay in the game folder;
+  if FPS looks stuck near 30, keep the windowed game in the foreground and
+  raise or disable GenTool's own FPS Limit in its Insert menu). Support for
+  them and other mods is NOT guaranteed: patches/PRs for mod fixes are welcome
+  (see CONTRIBUTING.md). Focus is vanilla Zero Hour.
 - By design, logic and logic-tied effects (particle simulation, terrain decal
   fades, tree toppling/sinking, rank-up animation frames, etc.) stay at 30 Hz
   or your Game Speed setting; see README.md for the sanity checklist.
@@ -56,21 +52,18 @@ ESPAÑOL
 Notas:
 - Solo hace falta un conector; ambos cargan el mismo núcleo fps-unlock.dll.
 - Para desinstalar, borra fps-unlock.dll y el DLL conector.
-- GenTool 8.9 (d3d8.dll) no es necesario, pero puede quedarse en la carpeta
-  del juego: el mod convive con él (no se busca soportar todas sus funciones).
-  Si los FPS parecen quedarse cerca de 30 con GenTool, mantén la ventana del
-  juego en primer plano (GenTool limita ventanas en segundo plano) y sube o
-  desactiva el FPS Limit propio de GenTool en su menú Insert.
-- Nuevo en 1.0: zoom-out de cámara estilo GenTool (INI [camera]
-  MaxCameraHeight=450, DrawEntireTerrain=1) y, al lanzar con -win, pantalla
-  completa sin bordes (INI [window] Borderless=1) más bloqueo de cursor
-  (CursorLock=1). El modo sin bordes se omite automáticamente si está presente
-  el d3d8.dll de GenTool (GenTool conserva sus presets de ventana); el zoom-out
-  y el bloqueo de cursor siguen activos.
-- Probado con ShockWave (escaramuza/combate; experiencia valorada en 10/10),
-  pero el soporte para ShockWave y otros mods NO está
-  garantizado: los mods pueden añadir nuevas variables, assets y scripts. El
-  foco es Zero Hour vanilla.
+- Zoom-out de cámara (INI [camera] MaxCameraHeight=450, DrawEntireTerrain=1) y,
+  al lanzar con -win, pantalla completa sin bordes (INI [window] Borderless=1)
+  más bloqueo de cursor (CursorLock=1). El modo sin bordes se omite
+  automáticamente si está presente el d3d8.dll de GenTool (GenTool gestiona la
+  posición de la ventana).
+- Mods probados: ShockWave (escaramuza/combate; experiencia valorada en 10/10)
+  y GenTool 8.9 (solo modo convivencia: su d3d8.dll puede quedarse en la
+  carpeta del juego; si los FPS parecen quedarse cerca de 30, mantén la ventana
+  en primer plano y sube o desactiva el FPS Limit propio de GenTool en su menú
+  Insert). El soporte para ellos y otros mods NO está garantizado: los mods
+  pueden añadir nuevas variables, assets y scripts; se aceptan parches/PRs
+  (ver CONTRIBUTING.md). El foco es Zero Hour vanilla.
 - Por diseño, la lógica y los efectos ligados a ella (simulación de partículas,
   desvanecido de decales del terreno, caída/hundimiento de árboles, frames de
   la animación de ascenso de rango, etc.) se mantienen a 30 Hz o a tu ajuste
@@ -96,20 +89,18 @@ PORTUGUÊS (BRASIL)
 Notas:
 - Apenas um conector é necessário; ambos carregam o mesmo núcleo fps-unlock.dll.
 - Para desinstalar, apague fps-unlock.dll e o DLL conector.
-- O GenTool 8.9 (d3d8.dll) não é necessário, mas pode continuar na pasta do
-  jogo: o mod coexiste com ele (não é objetivo suportar todas as suas funções).
-  Se o FPS parecer travado perto de 30 com o GenTool, mantenha a janela do jogo
-  em primeiro plano (o GenTool limita janelas em segundo plano) e aumente ou
-  desative o FPS Limit do próprio GenTool no menu Insert.
-- Novo na versão 1.0: zoom-out de câmera estilo GenTool (INI [camera]
-  MaxCameraHeight=450, DrawEntireTerrain=1) e, ao iniciar com -win, tela cheia
-  sem bordas (INI [window] Borderless=1) mais bloqueio de cursor (CursorLock=1).
-  O modo sem bordas é pulado automaticamente se o d3d8.dll do GenTool estiver
-  presente (o GenTool mantém seus presets de janela); o zoom-out e o bloqueio
-  de cursor continuam ativos.
-- Testado com ShockWave (escaramuça/combate; experiencia avaliada em 10/10), mas o suporte ao ShockWave e a outros mods NÃO é
-  garantido: mods podem adicionar novas variáveis, assets e scripts. O foco é o
-  Zero Hour vanilla.
+- Zoom-out de câmera (INI [camera] MaxCameraHeight=450, DrawEntireTerrain=1) e,
+  ao iniciar com -win, tela cheia sem bordas (INI [window] Borderless=1) mais
+  bloqueio de cursor (CursorLock=1). O modo sem bordas é pulado automaticamente
+  se o d3d8.dll do GenTool estiver presente (o GenTool cuida do posicionamento
+  da janela).
+- Mods testados: ShockWave (escaramuça/combate; experiência avaliada em 10/10)
+  e GenTool 8.9 (apenas modo de coexistência: seu d3d8.dll pode continuar na
+  pasta do jogo; se o FPS parecer travado perto de 30, mantenha a janela do
+  jogo em primeiro plano e aumente ou desative o FPS Limit do próprio GenTool
+  no menu Insert). O suporte a eles e a outros mods NÃO é garantido: mods podem
+  adicionar novas variáveis, assets e scripts; patches/PRs são bem-vindos (veja
+  CONTRIBUTING.md). O foco é o Zero Hour vanilla.
 - Por design, a lógica e os efeitos ligados a ela (simulação de partículas,
   fade de decais do terreno, queda/afundamento de árvores, frames da animação
   de subida de patente etc.) ficam a 30 Hz ou no seu ajuste Game Speed; veja a
