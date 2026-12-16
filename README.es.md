@@ -16,6 +16,10 @@ defecto; el ajuste de velocidad de la escaramuza sigue funcionando).
 favoritos.** Es un mod basado en DLL: conserva el `Game.dat` real, sus reglas,
 mapas y mods intactos.
 
+![Antes/después: vanilla 30 FPS vs Generals Zero Hour FPS Unlock a 240 FPS](https://raw.githubusercontent.com/jberr98/generals-zero-hour-fps-unlock/main/media/generals-zero-hour-fps-unlock-before-after.gif)
+
+*Captura de cámara del mapa shell: vanilla 30 FPS (izquierda) vs FPS Unlock a 240 FPS (derecha). [Versión MP4](https://github.com/jberr98/generals-zero-hour-fps-unlock/blob/main/media/generals-zero-hour-fps-unlock-before-after.mp4).*
+
 ## Características
 
 - **Límite de renderizado configurable (60 FPS por defecto, probado hasta 240 FPS)** sin acelerar la simulación más

@@ -16,6 +16,10 @@ frame rate (**60 FPS** by default, configurable up to 1000 and tested up to
 favourite mods.** It is a DLL-based mod: the real `Game.dat`, its rules, maps
 and mods stay untouched.
 
+![Before/after: vanilla 30 FPS vs Generals Zero Hour FPS Unlock at 240 FPS](https://raw.githubusercontent.com/jberr98/generals-zero-hour-fps-unlock/main/media/generals-zero-hour-fps-unlock-before-after.gif)
+
+*Shell-map camera capture: vanilla 30 FPS (left) vs FPS Unlock at 240 FPS (right). [MP4 version](https://github.com/jberr98/generals-zero-hour-fps-unlock/blob/main/media/generals-zero-hour-fps-unlock-before-after.mp4).*
+
 ## Features
 
 - **Configurable render cap (default 60 FPS, tested up to 240 FPS)** without
