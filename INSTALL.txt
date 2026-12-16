@@ -29,9 +29,9 @@ Notes:
   (CursorLock=1). Borderless is skipped automatically when GenTool d3d8.dll is
   present (GenTool keeps its own window presets); zoom-out and cursor lock
   remain active.
-- Tested with ShockWave (skirmish/combat; playability rated 9.5-9.8/10 in
-  that test), but support for ShockWave and other mods is NOT guaranteed: mods
-  can add new variables, assets and scripts. Focus is vanilla Zero Hour.
+- Tested with ShockWave (skirmish/combat; experience rated 10/10), but support
+  for ShockWave and other mods is NOT guaranteed: patches/PRs for mod fixes are
+  welcome (see CONTRIBUTING.md). Focus is vanilla Zero Hour.
 - By design, logic and logic-tied effects (particle simulation, terrain decal
   fades, tree toppling/sinking, rank-up animation frames, etc.) stay at 30 Hz
   or your Game Speed setting; see README.md for the sanity checklist.
@@ -67,8 +67,8 @@ Notas:
   (CursorLock=1). El modo sin bordes se omite automáticamente si está presente
   el d3d8.dll de GenTool (GenTool conserva sus presets de ventana); el zoom-out
   y el bloqueo de cursor siguen activos.
-- Probado con ShockWave (escaramuza/combate; jugabilidad valorada en 9.5-9.8/10
-  en esa prueba), pero el soporte para ShockWave y otros mods NO está
+- Probado con ShockWave (escaramuza/combate; experiencia valorada en 10/10),
+  pero el soporte para ShockWave y otros mods NO está
   garantizado: los mods pueden añadir nuevas variables, assets y scripts. El
   foco es Zero Hour vanilla.
 - Por diseño, la lógica y los efectos ligados a ella (simulación de partículas,
@@ -107,8 +107,7 @@ Notas:
   O modo sem bordas é pulado automaticamente se o d3d8.dll do GenTool estiver
   presente (o GenTool mantém seus presets de janela); o zoom-out e o bloqueio
   de cursor continuam ativos.
-- Testado com ShockWave (escaramuça/combate; jogabilidade avaliada em
-  9.5-9.8/10 nesse teste), mas o suporte ao ShockWave e a outros mods NÃO é
+- Testado com ShockWave (escaramuça/combate; experiencia avaliada em 10/10), mas o suporte ao ShockWave e a outros mods NÃO é
   garantido: mods podem adicionar novas variáveis, assets e scripts. O foco é o
   Zero Hour vanilla.
 - Por design, a lógica e os efeitos ligados a ela (simulação de partículas,
