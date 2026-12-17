@@ -12,27 +12,27 @@ Alternative shorter summary
 ---------------------------
 A lightweight two-file DLL mod that raises C&C Generals: Zero Hour to 60-240 FPS rendering while keeping vanilla 30 Hz logic, classic mod support, optional camera zoom-out, borderless fullscreen and cursor lock.
 
-Description (HTML - ready to paste)
+Description (HTML for ModDB - no  blocks)
 -----------------------------------
-<p><strong>Generals Zero Hour FPS Unlock</strong> is a free, code-only mod for <strong>Command &amp; Conquer: Generals - Zero Hour</strong> (Steam and EA App 2025-02-20 <code>Game.dat</code>) that removes the game's 30 FPS rendering bottleneck while keeping the simulation at its original 30 Hz speed. Rendering defaults to 60 FPS and can be raised up to 1000 (tested up to 240); logic timing, game speed and determinism stay vanilla, and the skirmish Game Speed slider still works.</p>
+<p><strong>Generals Zero Hour FPS Unlock</strong> is a free, code-only mod for <strong>Command &amp; Conquer: Generals - Zero Hour</strong> (Steam and EA App 2025-02-20 <strong>Game.dat</strong>) that removes the game's 30 FPS rendering bottleneck while keeping the simulation at its original 30 Hz speed. Rendering defaults to 60 FPS and can be raised up to 1000 (tested up to 240); logic timing, game speed and determinism stay vanilla, and the skirmish Game Speed slider still works.</p>
 
 <h3>Features</h3>
 <ul>
 <li>Smooth rendering at <strong>60-240+ FPS</strong> with interpolation between logic ticks for units, structures, particles, building construction and build clocks; HUD health bars and icons follow the smoothed positions.</li>
 <li>Time-scaled weapon recoil, turret interpolation, real-time W3D animations and mouse-driven camera/placement updates at render rate, with scroll speed compensated to vanilla.</li>
 <li>Vanilla timing preserved for menus, in-game UI, keyboard auto-repeat, vehicle body physics, camera shake, promotion rise, tree wind/sway, blinking text caret and shore waves.</li>
-<li>Optional camera zoom-out (<code>MaxCameraHeight=450</code> vs vanilla 310, <code>DrawEntireTerrain</code>), borderless fullscreen for <code>-win</code> and cursor lock via <code>fps-unlock.ini</code>.</li>
-<li>Core DLL + one thin connector; no launcher, no account, no game data modified, existing <code>.asi</code> plugins still load.</li>
+<li>Optional camera zoom-out (MaxCameraHeight=450 vs vanilla 310, DrawEntireTerrain), borderless fullscreen for -win and cursor lock via fps-unlock.ini.</li>
+<li>Core DLL + one thin connector; no launcher, no account, no game data modified, existing .asi plugins still load.</li>
 </ul>
 
 <h3>Installation</h3>
 <ol>
 <li>Close the game.</li>
-<li>Copy <code>fps-unlock.dll</code> and <strong>one</strong> connector (<code>dinput8.dll</code> or <code>winmm.dll</code>) into your Zero Hour folder next to <code>Game.dat</code>.</li>
-<li>Optional: copy <code>fps-unlock.ini.example</code> as <code>fps-unlock.ini</code> to adjust <code>TargetFps</code>, camera and window options.</li>
-<li>Launch the game and check <code>fps-unlock.log</code> next to the DLL.</li>
+<li>Copy fps-unlock.dll and <strong>one</strong> connector (dinput8.dll or winmm.dll) into your Zero Hour folder next to <strong>Game.dat</strong>.</li>
+<li>Optional: copy fps-unlock.ini.example as fps-unlock.ini to adjust TargetFps, camera and window options.</li>
+<li>Launch the game and check fps-unlock.log next to the DLL.</li>
 </ol>
-<p>Default settings work without the INI (<code>TargetFps=60</code>, <code>MaxCameraHeight=450</code>).</p>
+<p>Default settings work without the INI (TargetFps=60, MaxCameraHeight=450).</p>
 
 <h3>Multiplayer and other options</h3>
 <p>The FPS unlock is disabled in multiplayer, where the game stays at vanilla speed. For online play at 60 Hz, see <a href="https://www.generals.online/">Generals Online</a>. For an updated client with extra balance changes and native high-FPS support, see <a href="https://zerohour.gg/">Zero Hour Reforged</a>. This mod keeps a narrow focus: minimal drop-in files and compatibility with the original Zero Hour and classic mods.</p>
