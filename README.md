@@ -81,7 +81,7 @@ and mods stay untouched.
 
 Different projects make different trade-offs. Depending on what you want, these may fit better:
 
-- **Online multiplayer at 60 Hz — [Generals Online](https://www.generals.online/):** a free, community-run online service and launcher for Generals and Zero Hour. It includes smoother high-FPS rendering plus 60 Hz multiplayer, matchmaking, lobbies, profiles, add-ons and more. If multiplayer is your main goal, Generals Online is the better choice.
+- **Online multiplayer at 60 Hz — [Generals Online](https://www.generals.online/):** a free, community-run online service and launcher for Generals and Zero Hour. It also raises Zero Hour to high frame rates with its own implementation, and adds 60 Hz multiplayer, matchmaking, lobbies, profiles, add-ons and more. If multiplayer is your main goal, Generals Online is the better choice.
 - **Updated version with extra balance and native high-FPS support — [Zero Hour Reforged](https://zerohour.gg/):** a rebuilt version for players who prefer ongoing updates, additional balance changes and native support for 60 FPS or more.
 
 This mod has a deliberately narrow focus: a minimal drop-in install (`fps-unlock.dll` + one connector), no launcher or account, untouched game data and compatibility with the original Zero Hour and classic mods. Mod compatibility can vary between projects, so if keeping your classic mod setup working is the priority, this is the mod for you.

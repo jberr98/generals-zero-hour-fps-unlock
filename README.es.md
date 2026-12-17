@@ -86,7 +86,7 @@ mapas y mods intactos.
 
 Cada proyecto tiene sus prioridades y concesiones. Según lo que busques, estas opciones pueden encajar mejor:
 
-- **Multijugador online a 60 Hz — [Generals Online](https://www.generals.online/):** servicio online gratuito gestionado por la comunidad, con launcher para Generals y Zero Hour. Incluye el suavizado a altos FPS de este mod y además multijugador a 60 Hz, matchmaking, lobbies, perfiles, add-ons y más. Si tu objetivo principal es el multijugador, Generals Online es la mejor opción.
+- **Multijugador online a 60 Hz — [Generals Online](https://www.generals.online/):** servicio online gratuito gestionado por la comunidad, con launcher para Generals y Zero Hour. También lleva Zero Hour a altos FPS con su propia implementación y añade multijugador a 60 Hz, matchmaking, lobbies, perfiles, add-ons y más. Si tu objetivo principal es el multijugador, Generals Online es la mejor opción.
 - **Versión actualizada con balance extra y soporte nativo de altos FPS — [Zero Hour Reforged](https://zerohour.gg/):** versión reconstruida para quienes prefieren actualizaciones continuas, cambios de balance adicionales y soporte nativo de 60 FPS o más.
 
 Este mod mantiene un enfoque deliberadamente acotado: instalación mínima de dos archivos (`fps-unlock.dll` + un conector), sin launcher ni cuenta, datos del juego intactos y compatibilidad con el Zero Hour original y los mods clásicos. La compatibilidad con mods puede variar entre proyectos, así que si tu prioridad es conservar tu configuración de mods clásicos, este mod está pensado para eso.
