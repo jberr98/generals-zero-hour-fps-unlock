@@ -18,7 +18,7 @@ and mods stay untouched.
 
 ![Before/after: vanilla 30 FPS vs Generals Zero Hour FPS Unlock at 240 FPS](https://raw.githubusercontent.com/jberr98/generals-zero-hour-fps-unlock/main/media/generals-zero-hour-fps-unlock-before-after.gif)
 
-*Shell-map camera capture: vanilla 30 FPS (left) vs FPS Unlock at 240 FPS (right). [MP4 version](https://github.com/jberr98/generals-zero-hour-fps-unlock/blob/main/media/generals-zero-hour-fps-unlock-before-after.mp4).*
+*Easy replay: 30 FPS (left) vs FPS Unlock at 240 FPS (right). [MP4 version](https://github.com/jberr98/generals-zero-hour-fps-unlock/blob/main/media/generals-zero-hour-fps-unlock-before-after.mp4).*
 
 ## Features
 
