@@ -218,6 +218,8 @@ generals-zero-hour-fps-unlock/
 
 - 2026-12-16 (twentieth round): added real before/after demo media (`media/generals-zero-hour-fps-unlock-before-after.gif` 6.9 MB, `.mp4` 2.9 MB) captured from the game shell map (vanilla 30 FPS vs mod 240 FPS, 1280x720 windowed; user INI restored afterwards); embedded the GIF in README EN/ES/PT-BR and attached media to the v1.0.1 release.
 
+- 2026-12-16 (twenty-first round): added "Other options" section to README EN/ES/PT-BR pointing to Generals Online for online 60 Hz multiplayer and Zero Hour Reforged for updated client/balance/native high-FPS support, while keeping this mod's narrow drop-in/classic-mod focus; no code changes.
+
 ## Out of scope
 
 - Rebuilding or redistributing the game or its assets.
