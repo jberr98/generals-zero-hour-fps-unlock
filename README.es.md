@@ -45,7 +45,9 @@ mapas y mods intactos.
   física de carrocería de vehículos, retroceso de armas, sacudida de cámara,
   subida del símbolo de ascenso de rango, viento, caída y hundimiento de
   árboles, parpadeo del cursor de texto y olas de la costa.
-- **Pantallas de carga y multijugador** quedan intactos (100% vanilla).
+- **Pantallas de carga y multijugador:** el desbloqueo de FPS está desactivado;
+  las pantallas de carga quedan en vanilla y el multijugador corre a velocidad
+  vanilla (30 FPS en partidas multijugador estándar).
 - **Objetivo de compatibilidad con mods**: apunta a compatibilidad completa
   con otros mods (no modifica datos del juego, usa firmas binarias, conserva
   la carga de plugins `.asi` y los conectores evitan conflictos de nombres de
@@ -56,7 +58,7 @@ mapas y mods intactos.
 - **Zoom-out de cámara** (`MaxCameraHeight`, por defecto 450 frente a 310 de
   vanilla) con dibujado de todo el terreno, aplicado en memoria en tiempo de
   ejecución (sin modificar archivos de datos del juego). Funciona en un
-  jugador, escaramuza y replays; el multijugador queda vanilla.
+  jugador, escaramuza y replays; se desactiva en multijugador.
 - **Pantalla completa sin bordes y bloqueo de cursor para `-win`**: coloca la
   ventana del juego como ventana sin bordes a pantalla completa y mantiene el
   ratón dentro de la ventana mientras tiene el foco.
@@ -174,9 +176,11 @@ cargan y reenvían las llamadas a `System32`.
   siguen siendo efectos por frame y terminan antes que en vanilla a FPS altos.
 - La opción `Save camera in replays` puede grabar mensajes extra de cámara a
   altos FPS.
-- El multijugador queda intencionalmente en vanilla (el override de altura de
-  cámara solo se aplica en un jugador/escaramuza/replay; el restyling sin
-  bordes y el bloqueo de cursor son solo del cliente).
+- **Multijugador:** el desbloqueo de FPS, la interpolación y el ritmo QPC están
+  desactivados, así que el juego usa su ritmo vanilla (30 FPS en partidas
+  multijugador estándar) y el zoom-out de cámara se restaura/no se aplica. El
+  modo sin bordes de `-win` y el bloqueo de cursor son funciones de ventana del
+  cliente y sí siguen activos en multijugador.
 - **Zoom-out de cámara:** solo se sobrescriben la altura máxima de cámara y el
   rango de dibujado del terreno; no se incluyen otras opciones de cámara ni
   controles/observador de replays o capturas de pantalla. Valores muy altos de

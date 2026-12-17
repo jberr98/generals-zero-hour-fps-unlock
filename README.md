@@ -43,7 +43,9 @@ and mods stay untouched.
 - **Vanilla timing** for menus, in-game UI, keyboard auto-repeat, vehicle
   body physics, weapon recoil, camera shake, promotion/rank-up symbol rise,
   tree wind sway, tree toppling/sinking, blinking text caret and shore waves.
-- **Loading screens and multiplayer** are left untouched (100% vanilla).
+- **Loading screens and multiplayer:** the FPS unlock is off; loading screens
+  stay vanilla and multiplayer runs at vanilla speed (30 FPS in standard
+  multiplayer matches).
 - **Mod compatibility goal**: aims for full compatibility with other mods
   (no game data modified, signature-based hooks, `.asi` loading preserved,
   connector options avoid DLL name conflicts), though full compatibility with
@@ -53,8 +55,8 @@ and mods stay untouched.
   not conflict with other mods in your game folder.
 - **Camera zoom-out** (`MaxCameraHeight`, default 450 vs vanilla 310) plus
   whole-terrain drawing, applied at runtime in memory (no game data files
-  changed). Works in single-player, skirmish and replays; multiplayer is left
-  vanilla.
+  changed). Works in single-player, skirmish and replays; disabled in
+  multiplayer.
 - **Borderless fullscreen and cursor lock for `-win`**: positions the windowed
   game as a borderless fullscreen window and keeps the mouse inside the game
   window while it is focused.
@@ -170,9 +172,11 @@ and forward the system DLL calls to `System32`.
   faster than vanilla at high FPS.
 - The `Save camera in replays` option can record extra replay camera messages
   at high FPS.
-- Multiplayer is intentionally left vanilla (camera height override, borderless
-  restyle and cursor lock only apply/are client-only; the camera limit is saved
-  and restored when a network/multiplayer state is active).
+- **Multiplayer:** the FPS unlock, interpolation and QPC pacing are disabled,
+  so the game uses its vanilla engine pacing (30 FPS in standard multiplayer
+  matches), and the camera zoom-out override is restored/not applied. The
+  `-win` borderless restyle and cursor lock are client-only window features and
+  still apply in multiplayer.
 - **Camera zoom-out:** only the maximum camera height and terrain draw range
   are overridden; other camera options and replay/observer/screenshot features
   are not included. Very high `MaxCameraHeight` values with

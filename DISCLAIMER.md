@@ -26,8 +26,9 @@ of the game to use this mod.
 
 ## Online play and third-party mods
 
-Multiplayer, online services and anti-cheat are out of scope. The mod disables
-itself in networked matches. Combining this mod with other mods or DLL proxies
+Multiplayer, online services and anti-cheat are out of scope. The FPS unlock
+disables itself in networked matches (window features such as borderless mode
+and cursor lock stay client-side). Combining this mod with other mods or DLL proxies
 is not guaranteed and may cause crashes, black screens or visual bugs. Tested
 mods (ShockWave and GenTool 8.9 in coexistence mode) are not guaranteed to work
 in every setup.

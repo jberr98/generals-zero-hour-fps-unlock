@@ -45,7 +45,9 @@ mapas e mods intactos.
   física da carroceria de veículos, recuo de armas, tremor de câmera, subida
   do símbolo de promoção de patente, vento, queda e afundamento de árvores,
   piscar do cursor de texto e ondas da costa.
-- **Telas de carregamento e multijogador** ficam intactos (100% vanilla).
+- **Telas de carregamento e multijogador:** o desbloqueio de FPS fica
+  desativado; as telas de carregamento permanecem vanilla e o multijogador roda
+  em velocidade vanilla (30 FPS em partidas multijogador padrão).
 - **Objetivo de compatibilidade com mods**: busca compatibilidade completa
   com outros mods (não altera dados do jogo, usa assinaturas binárias,
   preserva o carregamento de plugins `.asi` e os conectores evitam conflitos
@@ -56,7 +58,7 @@ mapas e mods intactos.
 - **Zoom-out de câmera** (`MaxCameraHeight`, padrão 450 contra 310 do vanilla)
   com desenho de todo o terreno, aplicado em memória em tempo de execução (sem
   alterar arquivos de dados do jogo). Funciona em um jogador, escaramuça e
-  replays; o multijogador fica vanilla.
+  replays; fica desativado no multijogador.
 - **Tela cheia sem bordas e bloqueio de cursor para `-win`**: posiciona a
   janela do jogo como janela sem bordas em tela cheia e mantém o mouse dentro
   da janela enquanto ela tem foco.
@@ -150,9 +152,11 @@ carregam e encaminham as chamadas para `System32`.
   são efeitos por frame e terminam mais rápido que no vanilla em FPS altos.
 - A opção `Save camera in replays` pode gravar mensagens extras de câmera em
   FPS altos.
-- O multijogador é intencionalmente mantido vanilla (o override de altura de
-  câmera só é aplicado em um jogador/escaramuça/replay; o restyle sem bordas e o
-  bloqueio de cursor são apenas do cliente).
+- **Multijogador:** o desbloqueio de FPS, a interpolação e o ritmo QPC ficam
+  desativados, então o jogo usa o ritmo vanilla (30 FPS em partidas multijogador
+  padrão) e o zoom-out de câmera é restaurado/não é aplicado. O modo sem bordas
+  de `-win` e o bloqueio de cursor são recursos de janela do cliente e continuam
+  ativos no multijogador.
 - **Zoom-out de câmera:** só a altura máxima de câmera e o alcance de desenho
   do terreno são sobrescritos; outras opções de câmera e recursos de
   replay/observador/capturas de tela não estão incluídos. Valores muito altos de

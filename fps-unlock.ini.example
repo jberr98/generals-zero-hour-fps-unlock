@@ -27,7 +27,7 @@ UnlockDraw=1
 [camera]
 ; Camera zoom-out: raise the game's maximum camera height (vanilla is 310;
 ; default 450). 0 disables the camera override. Applies in single-player/
-; skirmish/replays only; multiplayer is left vanilla.
+; skirmish/replays only; disabled in multiplayer.
 MaxCameraHeight=450
 
 ; 1 = draw the whole terrain while the camera override is active, so zooming
