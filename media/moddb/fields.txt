@@ -12,6 +12,32 @@ Alternative shorter summary
 ---------------------------
 A lightweight two-file DLL mod that raises C&C Generals: Zero Hour to 60-240 FPS rendering while keeping vanilla 30 Hz logic, classic mod support, optional camera zoom-out, borderless fullscreen and cursor lock.
 
+Description (plain text)
+------------------------
+Generals Zero Hour FPS Unlock is a free, code-only mod for Command & Conquer: Generals - Zero Hour (Steam and EA App 2025-02-20 Game.dat) that removes the game's 30 FPS rendering bottleneck while keeping the simulation at its original 30 Hz speed. Rendering defaults to 60 FPS and can be raised up to 1000 (tested up to 240); logic timing, game speed and determinism stay vanilla, and the skirmish Game Speed slider still works.
+
+Features
+- Smooth rendering at 60-240+ FPS with interpolation between logic ticks for units, structures, particles, building construction and build clocks; HUD health bars/icons follow the smoothed positions.
+- Time-scaled weapon recoil, turret interpolation, real-time W3D animations and mouse-driven camera/placement updates at render rate, with scroll speed compensated to vanilla.
+- Vanilla timing preserved for menus, in-game UI, keyboard auto-repeat, vehicle body physics, camera shake, promotion rise, tree wind/sway, blinking text caret and shore waves.
+- Optional camera zoom-out (MaxCameraHeight=450 vs vanilla 310, DrawEntireTerrain), borderless fullscreen for -win and cursor lock via fps-unlock.ini.
+- Core DLL + one thin connector; no launcher, no account, no game data modified, existing .asi plugins still load.
+
+Installation
+1. Close the game.
+2. Copy fps-unlock.dll and ONE connector (dinput8.dll or winmm.dll) into your Zero Hour folder next to Game.dat.
+3. Optional: copy fps-unlock.ini.example as fps-unlock.ini to adjust TargetFps, camera and window options.
+4. Launch and check fps-unlock.log next to the DLL.
+Default settings work without the INI (TargetFps=60, MaxCameraHeight=450).
+
+Multiplayer and other options
+The FPS unlock is disabled in multiplayer, where the game stays at vanilla speed. For online play at 60 Hz, see Generals Online (https://www.generals.online/). For an updated client with extra balance changes and native high-FPS support, see Zero Hour Reforged (https://zerohour.gg/). This mod keeps a narrow focus: minimal drop-in files and compatibility with the original Zero Hour and classic mods.
+
+Compatibility
+Tested with the Steam and EA App 2025-02-20 executables; tested mods include ShockWave (skirmish/combat) and GenTool 8.9 coexistence. Other builds/mods may work if required signatures match, but mod and GenTool support are not guaranteed. Requires your own copy of Command & Conquer: Generals - Zero Hour; no game assets are redistributed.
+
+Source and support: https://github.com/jberr98/generals-zero-hour-fps-unlock
+
 Files
 -----
 Logo (1024x768, 8 MB max):    media/moddb/logo.png
