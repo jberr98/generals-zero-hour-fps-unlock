@@ -2,7 +2,7 @@ ModDB submission fields (English)
 
 Name
 ----
-Generals Zero Hour FPS Unlock
+Generals Zero Hour FPS Unlock (ZH 60 FPS+)
 
 Summary (plain text, no HTML or links)
 --------------------------------------
@@ -43,3 +43,15 @@ Header (950x150, 1 MB max):   media/moddb/header.png
 Icon (128x128, 64x64+):       media/moddb/icon.png
 Icon 64x64 variant:           media/moddb/icon-64.png
 Square logo variant:          media/moddb/logo-square.png
+
+Other ModDB form fields (as filled)
+-----------------------------------
+Release date: Releasing 2026-12-15 (switch to Released if that option is available)
+Genre: Real Time Strategy
+Theme: War
+Players: Single Player
+Game: C&C: Generals Zero Hour (prefer selecting the existing ModDB game page instead of Other: https://moddb.com/games/cc-generals-zero-hour)
+Developer: No development group
+Homepage: https://github.com/jberr98/generals-zero-hour-fps-unlock
+Tags: fps, 60fps, high refresh rate, smooth animations, unlock (add: 120fps, 240fps, interpolation, performance, single-player, utility if space allows)
+Name: Generals Zero Hour FPS Unlock (ZH 60 FPS+)
