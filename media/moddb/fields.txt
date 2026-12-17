@@ -1,0 +1,21 @@
+ModDB submission fields (English)
+
+Name
+----
+Generals Zero Hour FPS Unlock
+
+Summary (plain text, no HTML or links)
+--------------------------------------
+Raise C&C Generals: Zero Hour above 30 FPS (60-240 FPS) while keeping the simulation at vanilla 30 Hz speed. A lightweight two-file DLL drop-in: no launcher, no account, game data untouched, classic mods welcome, with optional camera zoom-out, borderless fullscreen and cursor lock.
+
+Alternative shorter summary
+---------------------------
+A lightweight two-file DLL mod that raises C&C Generals: Zero Hour to 60-240 FPS rendering while keeping vanilla 30 Hz logic, classic mod support, optional camera zoom-out, borderless fullscreen and cursor lock.
+
+Files
+-----
+Logo (1024x768, 8 MB max):    media/moddb/logo.png
+Header (950x150, 1 MB max):   media/moddb/header.png
+Icon (128x128, 64x64+):       media/moddb/icon.png
+Icon 64x64 variant:           media/moddb/icon-64.png
+Square logo variant:          media/moddb/logo-square.png
