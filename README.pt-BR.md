@@ -2,7 +2,7 @@
 
 **Idiomas:** [English](README.md) (principal) | [Español](README.es.md) | **Português (Brasil)**
 
-> **Versão 1.0.1.** Este projeto foi desenvolvido com auxílio de
+> **Versão 1.0.2.** Este projeto foi desenvolvido com auxílio de
 > inteligência artificial. É fornecido "como está", sem garantia de qualquer
 > tipo, e você o utiliza por sua conta e risco. Faça backup dos seus saves
 > antes de testar. Veja [DISCLAIMER.md](DISCLAIMER.md).
@@ -33,8 +33,9 @@ mapas e mods intactos.
 - **Recuo de armas e rotação de torretas suaves** (recuo escalado por tempo
   real e interpolação do ângulo da torreta entre ticks lógicos).
 - **Interpolação entre ticks lógicos** para transformações de unidades e
-  estruturas, partículas (terra de explosões, fogo, fumaça), altura de
-  construção de edifícios e relógios de construção. Os ícones HUD das
+  estruturas, partículas (terra de explosões, fogo, fumaça), raios laser
+  (extremos e espessura, incluindo o raio orbital do Canhão de Partículas),
+  altura de construção de edifícios e relógios de construção. Os ícones HUD das
   unidades (barra de vida, veterania, legendas, pips de munição/conteúdo,
   porcentagem de construção) acompanham a posição suavizada da unidade em vez
   de saltar a 30 Hz quando ela se move rápido.
@@ -92,15 +93,24 @@ Este mod mantém um foco deliberadamente restrito: instalação mínima de dois 
 
 ## Instalação
 
-Baixe o ZIP da release (inclui o núcleo, ambos os conectores, o INI de
-exemplo, `INSTALL.txt` e a documentação):
+Baixe o ZIP da release. Ele extrai para uma única pasta chamada
+`generals-zero-hour-fps-unlock` com uma estrutura simples:
+
+```text
+generals-zero-hour-fps-unlock/
+  INSTALL.txt
+  fps-unlock.dll
+  fps-unlock.ini.example
+  connectors/   (dinput8.dll, winmm.dll)
+  docs/         (README em vários idiomas, licença, notas)
+```
 
 1. Feche o jogo e extraia o ZIP onde quiser.
-2. Copie `fps-unlock.dll` (núcleo, obrigatório) e **um** conector para a pasta
-   do jogo, ao lado de `Game.dat` / `Generals.exe`:
-   - `dinput8.dll` — conector padrão (encaminha `DirectInput8Create`).
-   - `winmm.dll` — conector alternativo (encaminha todos os exports do WinMM).
-     Use se outro mod já incluir seu próprio `dinput8.dll`.
+2. Copie `fps-unlock.dll` (núcleo, obrigatório) e **um** conector de
+   `connectors/` para a pasta do jogo, ao lado de `Game.dat` / `Generals.exe`:
+   - `connectors\dinput8.dll` — conector padrão (encaminha `DirectInput8Create`).
+   - `connectors\winmm.dll` — conector alternativo (encaminha todos os exports
+     do WinMM). Use se outro mod já incluir seu próprio `dinput8.dll`.
 3. Opcional: copie `fps-unlock.ini.example` como `fps-unlock.ini` na mesma
    pasta e edite.
 4. Inicie o jogo normalmente.

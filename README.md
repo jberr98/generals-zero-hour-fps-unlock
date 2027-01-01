@@ -2,7 +2,7 @@
 
 **Languages:** **English** | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
 
-> **Release 1.0.1.** This project was developed with AI assistance.
+> **Release 1.0.2.** This project was developed with AI assistance.
 > It is provided "as is", without warranty of any kind, and you use it at your
 > own risk. Back up your save files before testing. See [DISCLAIMER.md](DISCLAIMER.md).
 
@@ -33,8 +33,9 @@ and mods stay untouched.
 - **Smooth weapon recoil and turret rotation** (time-scaled recoil
   integration and turret angle interpolation between logic ticks).
 - **Interpolation between logic ticks** for unit/structure transforms,
-  particles (explosion dirt, fire, smoke), building construction height, and
-  building build-clock overlays. Unit HUD icons (health bars, veterancy,
+  particles (explosion dirt, fire, smoke), laser beams (endpoints and width,
+  including the Particle Cannon orbital laser), building construction height,
+  and building build-clock overlays. Unit HUD icons (health bars, veterancy,
   captions, ammo/contained pips, construction percent) follow the smoothed
   unit position instead of stepping at 30 Hz on fast units.
 - **Mouse-driven visuals** (camera scrolling, building placement ghost, drag
@@ -88,15 +89,24 @@ This mod has a deliberately narrow focus: a minimal drop-in install (`fps-unlock
 
 ## Installation
 
-Download the release ZIP (it includes the core, both connectors, the example
-INI, `INSTALL.txt` and the documentation):
+Download the release ZIP. It extracts to one folder named
+`generals-zero-hour-fps-unlock` with a simple layout:
+
+```text
+generals-zero-hour-fps-unlock/
+  INSTALL.txt
+  fps-unlock.dll
+  fps-unlock.ini.example
+  connectors/   (dinput8.dll, winmm.dll)
+  docs/         (README translations, license, notes)
+```
 
 1. Close the game and extract the ZIP anywhere.
-2. Copy `fps-unlock.dll` (core, required) and **one** connector into the game
-   folder next to `Game.dat` / `Generals.exe`:
-   - `dinput8.dll` — default connector (forwards `DirectInput8Create`).
-   - `winmm.dll` — alternative connector (forwards every named WinMM export).
-     Use this if another mod already ships its own `dinput8.dll`.
+2. Copy `fps-unlock.dll` (core, required) and **one** connector from
+   `connectors/` into the game folder next to `Game.dat` / `Generals.exe`:
+   - `connectors\dinput8.dll` — default connector (forwards `DirectInput8Create`).
+   - `connectors\winmm.dll` — alternative connector (forwards every named WinMM
+     export). Use this if another mod already ships its own `dinput8.dll`.
 3. Optional: copy `fps-unlock.ini.example` to `fps-unlock.ini` in the same
    folder and edit it.
 4. Launch the game normally.
@@ -246,10 +256,10 @@ their exports plus safe degradation of the core outside `Game.dat`.
 Package the release ZIP (core, both connectors, example INI and docs):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v1.0.1
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version v1.0.2
 ```
 
-Output: `bin\generals-zero-hour-fps-unlock-v1.0.1.zip`.
+Output: `bin\generals-zero-hour-fps-unlock-v1.0.2.zip`.
 
 ## How it works
 
@@ -269,6 +279,9 @@ Output: `bin\generals-zero-hour-fps-unlock-v1.0.1.zip`.
   re-applied and interpolated every rendered frame. Recoil is time-scaled per
   frame, turret angles are interpolated between logic ticks, and the
   text-entry caret blink counter advances only on logic ticks.
+- Laser drawables (`W3DLaserDraw::doDrawModule`) blend `LaserUpdate` start/end
+  positions and width between logic ticks while drawing, then restore the real
+  logic values.
 - Terrain-tree wind sway is scaled by the real frame time; toppling, sink and
   push-aside motion is frozen on intermediate frames so it keeps the vanilla
   30 Hz cadence.

@@ -76,6 +76,7 @@ constexpr int kMaxFpsOffset = 0x8;
 // Render statics (W3DDisplay::draw).
 constexpr uintptr_t kLastFrame         = 0x61AD3C; // static lastFrame
 constexpr uintptr_t kFrameLengthInMsec = 0x61C554; // TheW3DFrameLengthInMsec
+constexpr uintptr_t kLaserUpdateNameKey = 0x64A074; // W3DLaserDraw::doDrawModule static NameKey("LaserUpdate")
 
 // Text-entry caret blink counter (static Byte drawCnt in W3DTextEntry.cpp,
 // incremented once per drawTextEntryText call; blink toggles every 8 calls).

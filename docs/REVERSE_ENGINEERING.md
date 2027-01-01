@@ -521,6 +521,25 @@ Active mode is `single player/shell && !loading && DecoupleLogic=1`
     distinct from the `W3DDisplay::draw` static `0xA1AD3C` reset by
     `HookDraw`), so their timing is per logic tick.
 
+### Laser beam interpolation (2026-12-31)
+
+- **Laser beams** (`W3DLaserDraw::doDrawModule`, signature
+  `55 8B EC 81 EC B4 00 00 00 A0 ? ? ? ? A8 01 53 56 8B F1 8B 5E 0C 57 8B 7E 08 89 75 C8 75 20`,
+  reference VA `0x7BEA30`): `ParticleUplinkCannonUpdate::update` calls
+  `LaserUpdate::initLaser` once per logic tick for the particle cannon orbital
+  beam, and `LaserUpdate::clientUpdate` also only runs on tick frames, so
+  `m_startPos` (+0x10), `m_endPos` (+0x1C) and `m_currentWidthScalar` (+0x48)
+  step at 30 Hz while the line render object draws every frame. `HookLaserDraw`
+  finds the `LaserUpdate` module through `Drawable+0xC4` (client update module
+  list, vtable slot 2 module name key compared against the cached
+  `NameKey("LaserUpdate")` at RVA `0x64A074`), caches prev/cur values keyed by
+  `LaserUpdate*` + DrawableID (`Drawable+0x8C`) with a per-frame generation for
+  recycled memory, blends them by tick alpha while calling the original (forcing
+  `m_dirty` byte +0x30 so line points/width are recalculated), then restores the
+  real values. Jumps >400 world units or width delta >0.5 snap. `m_selfDirty` is
+  at `W3DLaserDraw+0x20`; drawable at `+0x0C`. UV scroll is already time-based
+  via `WW3D::Sync`, which the mod scales to real time.
+
 ### What intentionally stays at 30 Hz (sanity checklist)
 
 Things tied to the simulation or written as per-logic-frame state (they keep

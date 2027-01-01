@@ -336,6 +336,13 @@ const char* kParticleManagerUpdateSig =
 	"A1 ? ? ? ? 8B 40 3C 55 8B E9 39 85 94 00 00 00 57 74 ? "
 	"89 85 94 00 00 00 8B 85 80 00 00 00 8B 38 3B F8";
 
+// W3DLaserDraw::doDrawModule(const Matrix3D*): renders laser beams (including
+// the Particle Cannon orbital laser). LaserUpdate only refreshes beam start/end
+// and width once per logic tick, so HookLaserDraw blends them while drawing.
+const char* kLaserDrawSig =
+	"55 8B EC 81 EC B4 00 00 00 A0 ? ? ? ? A8 01 53 56 8B F1 8B 5E 0C 57 8B 7E 08 "
+	"89 75 C8 75 20";
+
 // GadgetButtonDrawInverseClock(GameWindow*, Int percent, Color): sets the
 // push-button build-clock data; the button draw clears drawClock after one
 // frame. InGameUI::update is throttled to logic ticks, so this hook remembers
@@ -666,6 +673,7 @@ bool g_camRejected = false;
 bool g_camLogged = false;
 float g_vanillaMaxCameraHeight = 0.0f;
 unsigned char g_vanillaDrawEntireTerrain = 0;
+bool g_vanillaDrawCaptured = false;
 const void* g_camViewPtr = nullptr;
 bool g_viewMaxSaved = false;
 float g_vanillaViewMaxCameraHeight = 0.0f;
@@ -922,6 +930,216 @@ void particleInterpApply(double nowMs, double stepMs)
 		particleWriteState(lp.p, particleLerp(lp.prev, lp.cur, (float)alpha));
 		lp.dirty = true;
 		g_particleBlended++;
+	}
+}
+
+// --- Laser beam interpolation ----------------------------------------------
+// W3DLaserDraw::doDrawModule reads LaserUpdate::m_startPos (+0x10), m_endPos
+// (+0x1c), m_dirty (+0x30) and m_currentWidthScalar (+0x48). Those fields are
+// refreshed once per logic tick (ParticleUplinkCannonUpdate::update calls
+// initLaser every tick; LaserUpdate::clientUpdate runs on tick frames). Blend
+// previous/current values while drawing each frame and restore them after.
+using LaserDrawFn = void(__fastcall*)(void* self, void* edx, const void* mtx);
+LaserDrawFn g_origLaserDraw = nullptr;
+constexpr int kLaserSlots = 512;
+constexpr uintptr_t kLaserDrawableOffset = 0x0C;       // DrawModule::m_drawable
+constexpr uintptr_t kLaserDrawableIdOffset = 0x8C;     // Drawable::m_id
+constexpr uintptr_t kDrawableClientUpdateListOffset = 0xC4;
+constexpr uintptr_t kLaserUpdateStartOffset = 0x10;
+constexpr uintptr_t kLaserUpdateEndOffset = 0x1C;
+constexpr uintptr_t kLaserUpdateDirtyOffset = 0x30;
+constexpr uintptr_t kLaserUpdateWidthOffset = 0x48;
+struct LaserCacheEntry
+{
+	void* update;
+	uint32_t drawableId;
+	uint32_t seenGen;
+	float prevStart[3];
+	float curStart[3];
+	float prevEnd[3];
+	float curEnd[3];
+	float prevWidth;
+	float curWidth;
+	double changeMs;
+};
+LaserCacheEntry g_laserCache[kLaserSlots];
+int g_laserCount = 0;
+uint32_t g_laserGen = 0;
+uint32_t g_laserUpdateKey = 0;
+bool g_laserBlendLogged = false;
+
+void laserCacheReset()
+{
+	memset(g_laserCache, 0, sizeof(g_laserCache));
+	g_laserCount = 0;
+	g_laserGen = 0;
+}
+
+void laserFrameBegin()
+{
+	if (g_laserCount > (kLaserSlots * 3) / 4)
+		laserCacheReset();
+	g_laserGen++;
+	if (g_laserGen == 0)
+	{
+		laserCacheReset();
+		g_laserGen = 1;
+	}
+}
+
+LaserCacheEntry* laserFind(void* update, bool& inserted)
+{
+	inserted = false;
+	uint32_t idx = (uint32_t)(((uintptr_t)update >> 4) * 2654435761u) & (kLaserSlots - 1);
+	for (int i = 0; i < kLaserSlots; i++)
+	{
+		LaserCacheEntry& e = g_laserCache[idx];
+		if (e.update == update)
+			return &e;
+		if (e.update == nullptr)
+		{
+			memset(&e, 0, sizeof(e));
+			e.update = update;
+			g_laserCount++;
+			inserted = true;
+			return &e;
+		}
+		idx = (idx + 1) & (kLaserSlots - 1);
+	}
+	return nullptr;
+}
+
+void* findLaserUpdate(void* drawable)
+{
+	if (!drawable || g_laserUpdateKey == 0)
+		return nullptr;
+	void** modules = *(void***)((char*)drawable + kDrawableClientUpdateListOffset);
+	if (!modules)
+		return nullptr;
+	typedef uint32_t(__fastcall* ModuleKeyFn)(void*, void*);
+	for (int i = 0; i < 16; i++)
+	{
+		void* mod = modules[i];
+		if (!mod)
+			break;
+		void** vt = *(void***)mod;
+		if (!vt)
+			break;
+		if (((ModuleKeyFn)vt[2])(mod, nullptr) == g_laserUpdateKey)
+			return mod;
+	}
+	return nullptr;
+}
+
+void __fastcall HookLaserDraw(void* self, void* edx, const void* mtx)
+{
+	if (g_activeState != 1 || !self)
+	{
+		g_origLaserDraw(self, edx, mtx);
+		return;
+	}
+	if (g_laserUpdateKey == 0)
+	{
+		// The original caches NameKey("LaserUpdate") in a static on first use.
+		g_origLaserDraw(self, edx, mtx);
+		g_laserUpdateKey = *(const uint32_t*)(g_base + cfg::kLaserUpdateNameKey);
+		return;
+	}
+	void* drawable = *(void**)((char*)self + kLaserDrawableOffset);
+	void* update = findLaserUpdate(drawable);
+	if (!update)
+	{
+		g_origLaserDraw(self, edx, mtx);
+		return;
+	}
+	uint32_t drawableId = *(const uint32_t*)((char*)drawable + kLaserDrawableIdOffset);
+	bool inserted = false;
+	LaserCacheEntry* e = laserFind(update, inserted);
+	if (!e)
+	{
+		g_origLaserDraw(self, edx, mtx);
+		return;
+	}
+	float* start = (float*)((char*)update + kLaserUpdateStartOffset);
+	float* end = (float*)((char*)update + kLaserUpdateEndOffset);
+	float* width = (float*)((char*)update + kLaserUpdateWidthOffset);
+	const bool fresh = inserted || e->drawableId != drawableId || e->seenGen != g_laserGen - 1;
+	e->seenGen = g_laserGen;
+	e->drawableId = drawableId;
+	const double changeMs = g_tickClockValid ? g_tickTimeMs : g_drawNowMs;
+	if (fresh)
+	{
+		memcpy(e->prevStart, start, 12);
+		memcpy(e->curStart, start, 12);
+		memcpy(e->prevEnd, end, 12);
+		memcpy(e->curEnd, end, 12);
+		e->prevWidth = e->curWidth = *width;
+		e->changeMs = changeMs;
+		g_origLaserDraw(self, edx, mtx);
+		return;
+	}
+	if (memcmp(e->curStart, start, 12) != 0 || memcmp(e->curEnd, end, 12) != 0 ||
+		e->curWidth != *width)
+	{
+		const float dx = start[0] - e->curStart[0];
+		const float dy = start[1] - e->curStart[1];
+		const float dz = start[2] - e->curStart[2];
+		const float ex = end[0] - e->curEnd[0];
+		const float ey = end[1] - e->curEnd[1];
+		const float ez = end[2] - e->curEnd[2];
+		bool snap = (dx * dx + dy * dy + dz * dz) > 400.0f * 400.0f ||
+			(ex * ex + ey * ey + ez * ez) > 400.0f * 400.0f ||
+			fabsf(*width - e->curWidth) > 0.5f;
+		if (snap)
+		{
+			memcpy(e->prevStart, start, 12);
+			memcpy(e->curStart, start, 12);
+			memcpy(e->prevEnd, end, 12);
+			memcpy(e->curEnd, end, 12);
+			e->prevWidth = e->curWidth = *width;
+		}
+		else
+		{
+			memcpy(e->prevStart, e->curStart, 12);
+			memcpy(e->curStart, start, 12);
+			memcpy(e->prevEnd, e->curEnd, 12);
+			memcpy(e->curEnd, end, 12);
+			e->prevWidth = e->curWidth;
+			e->curWidth = *width;
+		}
+		e->changeMs = changeMs;
+	}
+	const double stepMs = 1000.0 / logicHzNow();
+	double alpha = stepMs > 0.0 ? (g_drawNowMs - e->changeMs) / stepMs : 1.0;
+	if (!(alpha > 0.0)) alpha = 0.0;
+	const bool hasDelta = memcmp(e->prevStart, e->curStart, 12) != 0 ||
+		memcmp(e->prevEnd, e->curEnd, 12) != 0 || e->prevWidth != e->curWidth;
+	if (alpha >= 1.0 || !hasDelta)
+	{
+		g_origLaserDraw(self, edx, mtx);
+		return;
+	}
+	const float t = (float)alpha;
+	float savedStart[3], savedEnd[3];
+	memcpy(savedStart, start, 12);
+	memcpy(savedEnd, end, 12);
+	const float savedWidth = *width;
+	for (int i = 0; i < 3; i++)
+	{
+		start[i] = e->prevStart[i] + (e->curStart[i] - e->prevStart[i]) * t;
+		end[i] = e->prevEnd[i] + (e->curEnd[i] - e->prevEnd[i]) * t;
+	}
+	*width = e->prevWidth + (e->curWidth - e->prevWidth) * t;
+	*(unsigned char*)((char*)update + kLaserUpdateDirtyOffset) = 1;
+	g_origLaserDraw(self, edx, mtx);
+	memcpy(start, savedStart, 12);
+	memcpy(end, savedEnd, 12);
+	*width = savedWidth;
+	*(unsigned char*)((char*)update + kLaserUpdateDirtyOffset) = 0;
+	if (!g_laserBlendLogged)
+	{
+		g_laserBlendLogged = true;
+		logLine("laser: interpolating beam between logic ticks");
 	}
 }
 
@@ -1470,7 +1688,11 @@ void saveCameraValues(char* gd)
 		return;
 	}
 	g_vanillaMaxCameraHeight = maxH;
-	g_vanillaDrawEntireTerrain = (unsigned char)gd[cfg::kDrawEntireTerrainOffset];
+	if (!g_vanillaDrawCaptured)
+	{
+		g_vanillaDrawEntireTerrain = (unsigned char)gd[cfg::kDrawEntireTerrainOffset];
+		g_vanillaDrawCaptured = true;
+	}
 	g_camSaved = true;
 
 	if (void* view = currentView())
@@ -1794,6 +2016,7 @@ void __fastcall HookDraw(void* self, void* edx)
 	}
 
 	*(unsigned int*)(g_base + cfg::kLastFrame) = 0xFFFFFFFF;
+	laserFrameBegin();
 
 	LARGE_INTEGER now;
 	QueryPerformanceCounter(&now);
@@ -2556,6 +2779,14 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 	void* network = readGlobal(cfg::kTheNetwork);
 	char* gd = (char*)readGlobal(cfg::kTheGlobalData);
 	const bool loading = gd && gd[cfg::kLoadScreenRenderOffset] != 0;
+	// Capture the vanilla drawEntireTerrain value before HookEngineUpdate ever
+	// overrides it so map loads during loading screens see DrawEntireTerrain=1
+	// (WorldHeightMap initializes its full-map draw size in the constructor).
+	if (gd && !g_vanillaDrawCaptured && isReadable(gd + cfg::kDrawEntireTerrainOffset, 1))
+	{
+		g_vanillaDrawEntireTerrain = (unsigned char)gd[cfg::kDrawEntireTerrainOffset];
+		g_vanillaDrawCaptured = true;
+	}
 
 	void* logic = readGlobal(cfg::kTheGameLogic);
 	int gameMode = -1;
@@ -2633,6 +2864,7 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 		physCacheReset();
 		buildCacheReset();
 		particleInterpReset();
+		laserCacheReset();
 		interp::reset();
 	}
 
@@ -2784,6 +3016,11 @@ void __fastcall HookEngineUpdate(void* self, void* edx)
 	{
 		g_lastFrameLenMs = cfg::kVanillaFrameLengthMs;
 		*(int*)(g_base + cfg::kFrameLengthInMsec) = cfg::kVanillaFrameLengthMs;
+		// Single-player map loads happen while inactive (loading screen); keep
+		// DrawEntireTerrain enabled so the terrain is built with the full-map
+		// draw size it needs when the camera zoom-out override activates.
+		if (gd && g_opt.drawEntireTerrain && g_opt.maxCameraHeight > 0 && !g_camRejected)
+			gd[cfg::kDrawEntireTerrainOffset] = 1;
 	}
 
 	if (g_hooksFailed && !g_hooksFailedLogged)
@@ -3188,6 +3425,8 @@ bool installHooks()
 		(LPVOID)&HookCalcPhysicsXform, (LPVOID*)&g_origCalcPhysicsXform, false);
 	installSigHook("ParticleSystemManager::update", kParticleManagerUpdateSig,
 		(LPVOID)&HookParticleManagerUpdate, (LPVOID*)&g_origParticleManagerUpdate, false);
+	installSigHook("W3DLaserDraw::doDrawModule", kLaserDrawSig,
+		(LPVOID)&HookLaserDraw, (LPVOID*)&g_origLaserDraw, false);
 	installSigHook("W3DModelDraw::adjustTransformMtx", kAdjustTransformSig,
 		(LPVOID)&HookAdjustTransform, (LPVOID*)&g_origAdjustTransform, false);
 	installSigHook("W3DModelDraw::handleClientRecoil", kHandleRecoilSig,
